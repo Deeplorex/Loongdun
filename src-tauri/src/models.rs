@@ -148,6 +148,9 @@ pub struct FolderInput {
 pub struct AttachmentMeta {
     pub id: String,
     pub asset_id: String,
+    /// Key of the standard field whose key material this file holds.
+    /// `None` for a file attached to the asset without a field.
+    pub field_key: Option<String>,
     pub filename: String,
     pub format: String,
     pub fingerprint: String,

@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import type { SimpleIcon } from "simple-icons";
 import {
   siAlibabacloud,
+  siAlipay,
   siAnthropic,
   siApple,
   siBaidu,
@@ -81,6 +82,7 @@ const identities: PlatformIdentity[] = [
     aliases: ["aliyun", "alibaba cloud", "阿里云"],
     icon: siAlibabacloud,
   },
+  { key: "alipay", label: "支付宝", aliases: ["alipay", "支付宝"], icon: siAlipay },
   {
     key: "aws",
     label: "Amazon Web Services",

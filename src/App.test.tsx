@@ -1,9 +1,12 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { emptyAsset, switchKeyType } from "./lib/assetTemplates";
 import { api } from "./lib/commands";
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("./lib/commands", () => ({
   api: {
     vaultStatus: vi.fn(),
@@ -16,6 +19,8 @@ vi.mock("./lib/commands", () => ({
     getAsset: vi.fn(),
     getAssetForEdit: vi.fn(),
     saveAsset: vi.fn(),
+    addAttachment: vi.fn(),
+    clearAssetFieldFiles: vi.fn(),
     lockVault: vi.fn(),
     unlockVault: vi.fn(),
     saveSettings: vi.fn(),
@@ -334,5 +339,101 @@ describe("Loongdun shell", () => {
       systemUnlockEnabled: true,
     });
     await waitFor(() => expect(screen.getByRole("button", { name: "关闭快速解锁" })).toBeEnabled());
+  });
+
+  it("saves the credential, drops replaced key files, then imports the new ones", async () => {
+    const at = "2026-09-02T12:00:00Z";
+    const summary = {
+      id: "asset-key",
+      kind: "secret_file" as const,
+      title: "部署密钥",
+      platform: "OpenSSH",
+      usernameHint: "",
+      environment: "",
+      favorite: false,
+      updatedAt: at,
+      tags: [],
+      coreFields: [],
+    };
+    const stored = (id: string, fieldKey: string, filename: string) => ({
+      id,
+      assetId: "asset-key",
+      fieldKey,
+      filename,
+      format: "file",
+      fingerprint: `SHA256:${id}`,
+      sha256: id,
+      sizeBytes: 411,
+      hasPassphrase: false,
+      expiresAt: null,
+      createdAt: at,
+    });
+    const keyDetail = {
+      summary,
+      notes: "",
+      fields: [],
+      attachments: [
+        stored("att-priv", "private_key", "id_ed25519"),
+        stored("att-pub", "public_key", "id_ed25519.pub"),
+      ],
+      bindings: [],
+      assetRelations: [],
+      childAssets: [],
+    };
+    mocked.vaultStatus.mockResolvedValue({
+      state: "unlocked",
+      vaultPath: "D:\\LoongdunVault",
+      systemUnlockAvailable: true,
+      systemUnlockEnabled: false,
+    });
+    mocked.listAssets.mockResolvedValue([summary]);
+    mocked.getAsset.mockResolvedValue(keyDetail);
+    mocked.getAssetForEdit.mockResolvedValue({
+      ...switchKeyType(
+        { ...emptyAsset("secret_file"), title: "部署密钥", platform: "OpenSSH" },
+        "ssh",
+      ),
+      id: "asset-key",
+    });
+    mocked.saveAsset.mockResolvedValue(keyDetail);
+    mocked.addAttachment.mockResolvedValue(keyDetail);
+    mocked.clearAssetFieldFiles.mockResolvedValue(undefined);
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "全部凭证" });
+    await userEvent.click(await screen.findByRole("option", { name: /部署密钥/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "编辑" }));
+    const editor = screen.getByRole("dialog", { name: "编辑凭证" });
+    // The editor learns from the detail which file each field already holds.
+    const field = (label: string) =>
+      within(editor)
+        .getByRole("group", { name: `${label}的输入方式` })
+        .closest(".key-material") as HTMLElement;
+    expect(within(field("私钥")).getByText("id_ed25519")).toBeVisible();
+    expect(within(field("公钥")).getByText("id_ed25519.pub")).toBeVisible();
+
+    vi.mocked(open).mockResolvedValue("D:/keys/id_ed25519_new");
+    await userEvent.click(within(field("私钥")).getByRole("button", { name: "重新选择文件" }));
+    await userEvent.click(within(field("公钥")).getByRole("button", { name: "移除文件" }));
+    await userEvent.click(within(editor).getByRole("button", { name: "保存凭证" }));
+
+    await waitFor(() => expect(mocked.addAttachment).toHaveBeenCalledOnce());
+    expect(mocked.saveAsset).toHaveBeenCalledOnce();
+    expect(mocked.clearAssetFieldFiles).toHaveBeenCalledWith("asset-key", ["public_key"]);
+    expect(mocked.addAttachment).toHaveBeenCalledWith(
+      "asset-key",
+      "D:/keys/id_ed25519_new",
+      "",
+      undefined,
+      "private_key",
+    );
+    // Dropping runs before importing, so a new file is never the one dropped.
+    const [savedAt, clearedAt, importedAt] = [
+      mocked.saveAsset.mock.invocationCallOrder[0],
+      mocked.clearAssetFieldFiles.mock.invocationCallOrder[0],
+      mocked.addAttachment.mock.invocationCallOrder[0],
+    ];
+    expect(savedAt).toBeLessThan(clearedAt);
+    expect(clearedAt).toBeLessThan(importedAt);
   });
 });

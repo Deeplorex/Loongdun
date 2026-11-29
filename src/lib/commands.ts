@@ -70,13 +70,22 @@ const tauriApi = {
     invoke<RevealResult>("reveal_secret", { assetId, fieldKey }),
   copySecret: (assetId: string, fieldKey: string) =>
     invoke<void>("copy_secret", { assetId, fieldKey }),
-  addAttachment: (assetId: string, sourcePath: string, passphrase: string, expiresAt?: string) =>
+  addAttachment: (
+    assetId: string,
+    sourcePath: string,
+    passphrase: string,
+    expiresAt?: string,
+    fieldKey?: string,
+  ) =>
     invoke<AssetDetail>("add_attachment", {
       assetId,
       sourcePath,
       passphrase,
       expiresAt: expiresAt || null,
+      fieldKey: fieldKey || null,
     }),
+  clearAssetFieldFiles: (assetId: string, fieldKeys: string[]) =>
+    invoke<void>("clear_asset_field_files", { assetId, fieldKeys }),
   exportAttachment: (attachmentId: string, targetPath: string) =>
     invoke<void>("export_attachment", { attachmentId, targetPath }),
   deleteAttachment: (attachmentId: string) => invoke<void>("delete_attachment", { attachmentId }),

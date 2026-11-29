@@ -4,6 +4,7 @@ import type {
   AssetRelation,
   AssetRelationInput,
   AssetSummary,
+  AttachmentMeta,
   Environment,
   Folder,
   GeneratedPassword,
@@ -115,6 +116,73 @@ let assets: DemoAsset[] = [
       { key: "connection_mode", label: "连接方式", value: "TCP/IP 直连", sensitive: false },
     ],
   },
+  {
+    ...emptyAsset("secret_file"),
+    id: "asset-wechat-pay",
+    title: "商城微信支付",
+    platform: "微信支付",
+    tags: ["工作", "重要"],
+    updatedAt: "2026-08-20T09:00:00Z",
+    fields: [
+      { key: "key_type", label: "密钥类型", value: "微信支付", sensitive: false },
+      { key: "mchid", label: "商户号", value: "1900001234", sensitive: false },
+      { key: "appid", label: "AppID", value: "wx1234567890abcdef", sensitive: false },
+      {
+        key: "apiv3_key",
+        label: "APIv3 密钥",
+        value: "demo-apiv3-key-000000000000000",
+        sensitive: true,
+      },
+      { key: "api_key_v2", label: "APIv2 密钥", value: "", sensitive: true },
+      { key: "private_key", label: "商户 API 私钥", value: "", sensitive: true },
+      { key: "certificate", label: "商户 API 证书", value: "", sensitive: true },
+      {
+        key: "cert_serial",
+        label: "商户证书序列号",
+        value: "DEMO0000000000000000",
+        sensitive: false,
+      },
+      { key: "platform_key", label: "微信支付公钥 / 平台证书", value: "", sensitive: true },
+      { key: "platform_serial", label: "公钥 ID / 平台证书序列号", value: "", sensitive: false },
+      {
+        key: "notify_url",
+        label: "回调地址",
+        value: "https://shop.example.com/api/pay/notify",
+        sensitive: false,
+      },
+    ],
+  },
+];
+
+// Demo mirror of encrypted attachments: the browser cannot read the picked file,
+// so only what the vault would record about it is kept.
+let attachments: AttachmentMeta[] = [
+  {
+    id: "attachment-wechat-key",
+    assetId: "asset-wechat-pay",
+    fieldKey: "private_key",
+    filename: "apiclient_key.pem",
+    format: "pem",
+    fingerprint: "SHA256:demo-private-key",
+    sha256: "demo-private-key",
+    sizeBytes: 2424,
+    hasPassphrase: false,
+    expiresAt: null,
+    createdAt: now,
+  },
+  {
+    id: "attachment-wechat-cert",
+    assetId: "asset-wechat-pay",
+    fieldKey: "certificate",
+    filename: "apiclient_cert.pem",
+    format: "pem",
+    fingerprint: "SHA256:demo-certificate",
+    sha256: "demo-certificate",
+    sizeBytes: 3.5 * 1024,
+    hasPassphrase: false,
+    expiresAt: null,
+    createdAt: now,
+  },
 ];
 
 let folders: Folder[] = [{ id: "folder-personal", name: "个人", parentId: null }];
@@ -223,7 +291,9 @@ function detail(assetId: string): AssetDetail {
       hasValue: Boolean(field.value),
       value: field.sensitive ? null : field.value,
     })),
-    attachments: [],
+    attachments: attachments
+      .filter((file) => file.assetId === assetId)
+      .map((file) => ({ ...file })),
     bindings: bindings.filter((binding) => binding.assetId === assetId),
     assetRelations: assetRelations.filter(
       (relation) => relation.sourceAssetId === assetId || relation.targetAssetId === assetId,
@@ -512,6 +582,7 @@ export function createDemoApi() {
     },
     purgeAsset: async (assetId: string) => {
       assets = assets.filter((asset) => asset.id !== assetId);
+      attachments = attachments.filter((file) => file.assetId !== assetId);
       bindings = bindings.filter((binding) => binding.assetId !== assetId);
       assetRelations = assetRelations.filter(
         (relation) => relation.sourceAssetId !== assetId && relation.targetAssetId !== assetId,
@@ -524,9 +595,43 @@ export function createDemoApi() {
       return { value: field.value, expiresInSeconds: settings.revealSeconds };
     },
     copySecret: async () => undefined,
-    addAttachment: async (assetId: string) => clone(detail(assetId)),
+    addAttachment: async (
+      assetId: string,
+      sourcePath: string,
+      _passphrase: string,
+      expiresAt?: string,
+      fieldKey?: string,
+    ) => {
+      const file: AttachmentMeta = {
+        id: nextId("attachment"),
+        assetId,
+        fieldKey: fieldKey || null,
+        filename: sourcePath.split(/[\\/]/).pop() || sourcePath,
+        format: sourcePath.split(".").pop()?.toLowerCase() || "file",
+        fingerprint: "SHA256:demo",
+        sha256: "demo",
+        sizeBytes: 0,
+        hasPassphrase: false,
+        expiresAt: expiresAt || null,
+        createdAt: new Date().toISOString(),
+      };
+      attachments = [
+        ...attachments.filter(
+          (item) => !(item.assetId === assetId && item.fieldKey === file.fieldKey),
+        ),
+        file,
+      ];
+      return clone(detail(assetId));
+    },
     exportAttachment: async () => undefined,
-    deleteAttachment: async () => undefined,
+    deleteAttachment: async (attachmentId: string) => {
+      attachments = attachments.filter((file) => file.id !== attachmentId);
+    },
+    clearAssetFieldFiles: async (assetId: string, fieldKeys: string[]) => {
+      attachments = attachments.filter(
+        (file) => !(file.assetId === assetId && file.fieldKey && fieldKeys.includes(file.fieldKey)),
+      );
+    },
     listProjects: async () => clone(projectRows()),
     saveProject: async (input: {
       logo?: string;

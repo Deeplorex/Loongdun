@@ -6,7 +6,8 @@ Loongdun（龙盾，公司品牌 Deeplorex）is a single-user desktop vault for 
 
 - New and edit credential forms include optional searchable credential relationships and product/composition/environment usage locations. Parent credentials live in the same section. Cancel discards drafts; the credential and its relationships save in one database transaction.
 
-- Web accounts, API credentials, servers, databases, recovery credentials, and encrypted key files. Each type provides a concise, fixed standard field set plus optional user-defined fields. Server records use dedicated password-login or SSH-key-login fields rather than storing both credential methods together.
+- Web accounts, API credentials, servers, databases, recovery credentials, and keys and certificates. Each type provides a concise, fixed standard field set plus optional user-defined fields. Server records use dedicated password-login or SSH-key-login fields rather than storing both credential methods together.
+- Keys are specialised by a key type — SSH, TLS/SSL, code-signing, WeChat Pay, Alipay Open Platform, WeChat mini program/official account, open-platform app key, Apple signing and release, Android signing, PGP/GPG, webhook/signing — that swaps the standard field set for what that platform issues. Key material (private key, public key, certificate, keystore) is pasted as a value or imported as an encrypted file linked to its field; a field holds one or the other, and the server's SSH private key works the same way.
 - Usernames used by the asset list and local search are derived from standard username fields rather than entered as duplicate index metadata. Environment metadata applies only to API credentials, servers, and databases.
 - The platform field provides an offline, type-specific catalog of common Chinese and international platforms, normalizes recognized aliases, and still accepts custom values.
 - Asset rows show Rust-generated masked previews for populated sensitive fields and provide per-field copy actions. Full credential values remain Rust-owned and are copied through the configured expiring clipboard policy.
@@ -36,7 +37,7 @@ Loongdun（龙盾，公司品牌 Deeplorex）is a single-user desktop vault for 
 ## Core entities
 
 - `Asset`: common metadata plus a versioned payload and optional parent asset.
-- `Attachment`: encrypted key/certificate bytes and verifiable metadata.
+- `Attachment`: encrypted key/certificate bytes and verifiable metadata, optionally linked to the standard field whose key material it holds.
 - `Project`, product composition, and `Environment`: the places that use credentials. The internal `Service` record remains the compatibility name for a product composition.
 - `UsageBinding`: a credential-to-consumer relation with purpose, config key, environment, notes, and verification time.
 - `AssetRelation`: a typed, directional credential-to-credential relation with an optional note.

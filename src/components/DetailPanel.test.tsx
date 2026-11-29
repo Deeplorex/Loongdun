@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssetDetail, Project, UsageBinding } from "../types";
@@ -217,6 +217,75 @@ describe("asset detail", () => {
     expect(screen.getByText("个人网站 / 作品同步")).toBeInTheDocument();
     expect(screen.getByText("个人网站 / 作品同步 / 日常使用")).toBeInTheDocument();
     expect(screen.queryByText("作品同步")).not.toBeInTheDocument();
+  });
+
+  it("shows a file with the field that holds it and lists loose files under key files", async () => {
+    const onDeleteAttachment = vi.fn().mockResolvedValue(undefined);
+    const file = (
+      id: string,
+      fieldKey: string | undefined,
+      filename: string,
+      sizeBytes: number,
+    ) => ({
+      id,
+      assetId: "asset-1",
+      fieldKey,
+      filename,
+      format: "txt",
+      fingerprint: `SHA256:${id}`,
+      sha256: id,
+      sizeBytes,
+      hasPassphrase: false,
+      expiresAt: null,
+      createdAt: "2026-09-02T12:00:00Z",
+    });
+    renderDetail(
+      {
+        ...detail,
+        summary: {
+          ...detail.summary,
+          kind: "secret_file",
+          title: "微信支付商户",
+          platform: "微信支付",
+        },
+        fields: [
+          { key: "private_key", label: "商户 API 私钥", sensitive: true, hasValue: false },
+          { key: "apiv3_key", label: "APIv3 密钥", sensitive: true, hasValue: true },
+        ],
+        attachments: [
+          file("att-key", "private_key", "apiclient_key.pem", 2424),
+          // Linked to a field the credential no longer has.
+          file("att-stale", "mchid", "old-id.txt", 12),
+          file("att-loose", undefined, "notes.txt", 40),
+        ],
+      },
+      { onDeleteAttachment },
+    );
+
+    // The private key field holds no value, so its file stands in for it.
+    const privateKey = screen.getByText("商户 API 私钥").closest(".secret-view") as HTMLElement;
+    expect(within(privateKey).getByText("apiclient_key.pem")).toBeVisible();
+    expect(within(privateKey).getByText("TXT · 2.4 KB")).toBeVisible();
+    expect(within(privateKey).queryByText("—")).not.toBeInTheDocument();
+    expect(
+      within(privateKey).queryByRole("button", { name: "复制商户 API 私钥" }),
+    ).not.toBeInTheDocument();
+    expect(within(privateKey).getByRole("button", { name: "导出文件" })).toBeVisible();
+    await act(async () => {
+      fireEvent.click(within(privateKey).getByRole("button", { name: "删除文件" }));
+      await Promise.resolve();
+    });
+    expect(onDeleteAttachment).toHaveBeenCalledWith("att-key");
+
+    // Files that belong to no field stay listed under key files.
+    const keyFiles = screen
+      .getByRole("heading", { name: "密钥文件" })
+      .closest(".detail-section") as HTMLElement;
+    expect(within(keyFiles).getByText("notes.txt")).toBeVisible();
+    expect(within(keyFiles).getByText("old-id.txt")).toBeVisible();
+    expect(within(keyFiles).queryByText("apiclient_key.pem")).not.toBeInTheDocument();
+    // A secret held as a value keeps its reveal and copy actions.
+    expect(screen.getByRole("button", { name: "显示 APIv3 密钥" })).toBeVisible();
   });
 
   it("creates an incoming credential relationship with an explicit type", async () => {

@@ -188,6 +188,13 @@ export function DetailPanel({
   }
 
   const { summary } = detail;
+  // A file linked to a field is shown with that field; anything else is listed
+  // under "key files". A link to a field the credential no longer has counts as loose.
+  const looseFiles = detail.attachments.filter(
+    (file) => !file.fieldKey || !detail.fields.some((field) => field.key === file.fieldKey),
+  );
+  const fileFor = (fieldKey: string) =>
+    detail.attachments.find((file) => file.fieldKey === fieldKey);
   const reveal = async (fieldKey: string) => {
     try {
       const result = await onReveal(summary.id, fieldKey);
@@ -431,53 +438,90 @@ export function DetailPanel({
               {detail.fields.length === 0 ? (
                 <p className="section-empty">{t("尚未添加字段。")}</p>
               ) : (
-                detail.fields.map((field) => (
-                  <div className="secret-view" key={field.key}>
-                    <div>
-                      <small>{t(field.label)}</small>
-                      <code className={!revealed[field.key] && field.sensitive ? "masked" : ""}>
-                        {revealed[field.key] ??
-                          field.value ??
-                          (field.hasValue ? "••••••••••••" : "—")}
-                      </code>
-                    </div>
-                    {field.hasValue && (
-                      <div className="secret-view__actions">
-                        {field.sensitive && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              revealed[field.key]
-                                ? setRevealed((current) => {
-                                    const timer = revealTimers.current.get(field.key);
-                                    if (timer) window.clearTimeout(timer);
-                                    revealTimers.current.delete(field.key);
-                                    const next = { ...current };
-                                    delete next[field.key];
-                                    return next;
-                                  })
-                                : reveal(field.key)
-                            }
-                            aria-label={t(revealed[field.key] ? "隐藏 {label}" : "显示 {label}", {
-                              label: t(field.label),
-                            })}
-                            disabled={busy}
-                          >
-                            <Eye size={16} />
-                          </button>
+                detail.fields.map((field) => {
+                  const file = fileFor(field.key);
+                  return (
+                    <div className="secret-view" key={field.key}>
+                      <div>
+                        <small>{t(field.label)}</small>
+                        {(field.hasValue || !file) && (
+                          <code className={!revealed[field.key] && field.sensitive ? "masked" : ""}>
+                            {revealed[field.key] ??
+                              field.value ??
+                              (field.hasValue ? "••••••••••••" : "—")}
+                          </code>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => copy(field.key)}
-                          aria-label={t("复制{label}", { label: t(field.label) })}
-                          disabled={busy}
-                        >
-                          {copied === field.key ? <Check size={16} /> : <Clipboard size={16} />}
-                        </button>
+                        {file && (
+                          <span className="secret-view__file">
+                            <FileKey2 size={14} />
+                            <strong>{file.filename}</strong>
+                            <small>
+                              {file.format.toUpperCase()} · {formatBytes(file.sizeBytes)}
+                            </small>
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                ))
+                      {(field.hasValue || file) && (
+                        <div className="secret-view__actions">
+                          {field.hasValue && field.sensitive && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                revealed[field.key]
+                                  ? setRevealed((current) => {
+                                      const timer = revealTimers.current.get(field.key);
+                                      if (timer) window.clearTimeout(timer);
+                                      revealTimers.current.delete(field.key);
+                                      const next = { ...current };
+                                      delete next[field.key];
+                                      return next;
+                                    })
+                                  : reveal(field.key)
+                              }
+                              aria-label={t(revealed[field.key] ? "隐藏 {label}" : "显示 {label}", {
+                                label: t(field.label),
+                              })}
+                              disabled={busy}
+                            >
+                              <Eye size={16} />
+                            </button>
+                          )}
+                          {field.hasValue && (
+                            <button
+                              type="button"
+                              onClick={() => copy(field.key)}
+                              aria-label={t("复制{label}", { label: t(field.label) })}
+                              disabled={busy}
+                            >
+                              {copied === field.key ? <Check size={16} /> : <Clipboard size={16} />}
+                            </button>
+                          )}
+                          {file && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void exportAttachment(file.id, file.filename)}
+                                aria-label={t("导出文件")}
+                                disabled={busy}
+                              >
+                                <Download size={16} />
+                              </button>
+                              <button
+                                type="button"
+                                className="bare-danger"
+                                onClick={() => void attempt(() => onDeleteAttachment(file.id))}
+                                aria-label={t("删除文件")}
+                                disabled={busy}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </section>
@@ -689,7 +733,7 @@ export function DetailPanel({
           {(summary.kind === "secret_file" ||
             summary.kind === "server" ||
             summary.kind === "database" ||
-            detail.attachments.length > 0) && (
+            looseFiles.length > 0) && (
             <section className="detail-section">
               <div className="section-title">
                 <div>
@@ -706,10 +750,10 @@ export function DetailPanel({
                 </button>
               </div>
               <div className="attachment-list">
-                {detail.attachments.length === 0 ? (
+                {looseFiles.length === 0 ? (
                   <p className="section-empty">{t("文件会加密保存，单个文件不超过 10 MB。")}</p>
                 ) : (
-                  detail.attachments.map((file) => (
+                  looseFiles.map((file) => (
                     <div className="attachment-row" key={file.id}>
                       <span>
                         <FileKey2 size={18} />

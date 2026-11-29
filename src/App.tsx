@@ -12,15 +12,17 @@ import { type NavigationTarget, Sidebar } from "./components/Sidebar";
 import { VaultGate } from "./components/VaultGate";
 import { useAutoBackup } from "./hooks/useAutoBackup";
 import { useAutoLock } from "./hooks/useAutoLock";
-import { emptyAsset, KIND_LABELS } from "./lib/assetTemplates";
+import { emptyAsset, filePassphrase, KIND_LABELS } from "./lib/assetTemplates";
 import { api } from "./lib/commands";
 import { collectExpiringAssets, todayIso } from "./lib/expiry";
 import { useI18n } from "./lib/i18n";
 import type {
   AssetDetail,
+  AssetFileChanges,
   AssetInput,
   AssetRelationInput,
   AssetSummary,
+  AttachmentMeta,
   EnvironmentInput,
   Folder,
   FolderInput,
@@ -73,6 +75,8 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>();
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [editor, setEditor] = useState<AssetInput | null | false>(false);
+  // Files of the credential in the editor; key material fields open on their file.
+  const [editorAttachments, setEditorAttachments] = useState<AttachmentMeta[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recoveryKey, setRecoveryKey] = useState("");
   const [recoveryRotated, setRecoveryRotated] = useState(false);
@@ -315,21 +319,25 @@ export default function App() {
 
   const saveAsset = async (
     input: AssetInput,
-    sourcePath?: string,
+    files?: AssetFileChanges,
     onPersisted?: (id: string) => void,
   ) =>
     run(
       async () => {
         const saved = await api.saveAsset(input);
         onPersisted?.(saved.summary.id);
-        if (sourcePath) {
+        // Dropping runs first so a file imported for a field is never the one dropped.
+        if (files?.clearFields.length)
+          await api.clearAssetFieldFiles(saved.summary.id, files.clearFields);
+        const passphrase = filePassphrase(input);
+        for (const file of files?.imports ?? [])
           await api.addAttachment(
             saved.summary.id,
-            sourcePath,
-            input.fields.find((field) => field.key === "passphrase")?.value || "",
+            file.path,
+            passphrase,
             input.expiresAt || undefined,
+            file.fieldKey,
           );
-        }
         setEditor(false);
         await refresh(saved.summary.id);
       },
@@ -350,6 +358,7 @@ export default function App() {
         ...input,
         links: { relations: detail.assetRelations, bindings: detail.bindings },
       });
+      setEditorAttachments(detail.attachments);
     });
   // save_asset rewrites the whole row, so the toggle must round-trip the full
   // edit input instead of saving from the list summary.
@@ -663,6 +672,7 @@ export default function App() {
       {editor !== false && (
         <AssetEditor
           initial={editor}
+          attachments={editor?.id ? editorAttachments : undefined}
           projects={projects}
           assets={assetsIndex}
           folders={folders}

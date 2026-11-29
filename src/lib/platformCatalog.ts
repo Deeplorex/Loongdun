@@ -19,6 +19,7 @@ const CLOUD: readonly AssetKind[] = ["api_credential", "server", "database", "se
 const API: readonly AssetKind[] = ["api_credential"];
 const DATABASE: readonly AssetKind[] = ["database"];
 const KEY_FILE: readonly AssetKind[] = ["secret_file", "server"];
+const CHINA_PLATFORM: readonly AssetKind[] = ["web_account", "secret_file"];
 
 export const PLATFORM_CATALOG: readonly PlatformOption[] = [
   { name: "OpenAI", aliases: ["chatgpt"], kinds: API },
@@ -48,12 +49,23 @@ export const PLATFORM_CATALOG: readonly PlatformOption[] = [
   { name: "Akamai Cloud（Linode）", aliases: ["linode", "akamai cloud"], kinds: ["server"] },
   { name: "Google", aliases: ["gmail", "谷歌"], kinds: ACCOUNT },
   { name: "Microsoft", aliases: ["microsoft account", "微软账号"], kinds: ACCOUNT },
-  { name: "Apple", aliases: ["icloud", "苹果"], kinds: ACCOUNT },
+  { name: "Apple", aliases: ["icloud", "苹果"], kinds: [...ACCOUNT, "secret_file"] },
+  {
+    name: "Apple Developer",
+    aliases: ["apple developer", "app store connect", "apple 开发者"],
+    kinds: ["secret_file", "api_credential"],
+  },
   { name: "GitHub", aliases: [], kinds: [...ACCOUNT, "api_credential", "secret_file"] },
   { name: "GitLab", aliases: [], kinds: [...ACCOUNT, "api_credential", "secret_file"] },
   { name: "微信", aliases: ["wechat"], kinds: ACCOUNT },
+  { name: "微信支付", aliases: ["wechat pay", "wxpay", "微信支付商户平台"], kinds: CHINA_PLATFORM },
+  {
+    name: "微信公众平台",
+    aliases: ["mp.weixin.qq.com", "微信小程序", "小程序", "公众号", "wechat mp"],
+    kinds: CHINA_PLATFORM,
+  },
   { name: "QQ", aliases: ["qq.com", "腾讯 qq"], kinds: ACCOUNT },
-  { name: "支付宝", aliases: ["alipay"], kinds: ACCOUNT },
+  { name: "支付宝", aliases: ["alipay"], kinds: CHINA_PLATFORM },
   { name: "淘宝", aliases: ["taobao"], kinds: ACCOUNT },
   { name: "京东", aliases: ["jd", "jd.com"], kinds: ACCOUNT },
   { name: "百度", aliases: ["baidu"], kinds: ACCOUNT },

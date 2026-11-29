@@ -6,8 +6,8 @@
 
 ## 能做什么
 
-- 管理网站账号、API Key / AK-SK、服务器、数据库、恢复凭证及密钥文件。
-- 为不同类型提供标准字段，也支持自定义字段；密钥文件加密保存，单文件最多 10 MB。
+- 管理网站账号、API Key / AK-SK、服务器、数据库、恢复凭证及密钥 / 证书（SSH、TLS 证书、代码签名、微信支付、支付宝、小程序 / 公众号、Apple、Android 签名等类型）。
+- 为不同类型提供标准字段，也支持自定义字段；私钥、公钥、证书可粘贴内容或选择文件，文件加密保存并与字段关联，单文件最多 10 MB。
 - 记录凭证之间的注册、登录、找回和签发关系。
 - 将凭证关联到产品、产品组成或环境。例如「产品 AAA → 国内版小程序」使用一组 Key，海外版使用另一组。
 - 在新建、编辑时管理关联，也可通过详情和关系图谱查看使用位置。
@@ -67,7 +67,7 @@ corepack pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-si
 
 ## English
 
-Loongdun (龙盾) is a local desktop vault for personal credentials and their usage relationships. It manages accounts, API keys, servers, databases, recovery credentials, and encrypted key files. Credentials can be linked to other credentials, products, product compositions, and environments.
+Loongdun (龙盾) is a local desktop vault for personal credentials and their usage relationships. It manages accounts, API keys, servers, databases, recovery credentials, and keys and certificates (SSH, TLS, code signing, WeChat Pay, Alipay, mini programs, Apple, Android signing, and more), with private keys, public keys, and certificates kept as pasted values or encrypted files. Credentials can be linked to other credentials, products, product compositions, and environments.
 
 Windows x64 is the current packaging target. Native macOS packaging and system unlock still require verification on a Mac. The interface supports Chinese and English.
 

@@ -23,6 +23,7 @@ use crate::{
 const MIGRATION_1: &str = include_str!("../migrations/0001_init.sql");
 const MIGRATION_2: &str = include_str!("../migrations/0002_asset_relations.sql");
 const MIGRATION_3: &str = include_str!("../migrations/0003_project_logo.sql");
+const MIGRATION_4: &str = include_str!("../migrations/0004_attachment_field_key.sql");
 const ATTACHMENT_LIMIT: u64 = 10 * 1024 * 1024;
 
 pub fn open_encrypted(path: &Path, key: &[u8]) -> AppResult<Connection> {
@@ -76,6 +77,15 @@ pub fn migrate(connection: &Connection) -> AppResult<()> {
         transaction.execute_batch(MIGRATION_3)?;
         transaction.execute(
             "INSERT INTO schema_migrations(version, applied_at) VALUES (3, ?1)",
+            [Utc::now().to_rfc3339()],
+        )?;
+        transaction.commit()?;
+    }
+    if current < 4 {
+        let transaction = connection.unchecked_transaction()?;
+        transaction.execute_batch(MIGRATION_4)?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (4, ?1)",
             [Utc::now().to_rfc3339()],
         )?;
         transaction.commit()?;
@@ -134,8 +144,16 @@ fn masked_field_preview(field_key: &str, value: &str) -> String {
         "private_key",
         "passphrase",
         "key_passphrase",
+        "cert_password",
+        "keystore_password",
+        "key_password",
     ];
-    if FULLY_MASKED_FIELDS.contains(&field_key) {
+    // Key material pasted into a field (PEM blocks, armored keys) is multi-line
+    // or PEM-marked; neither its first nor its last line belongs in a list row.
+    if FULLY_MASKED_FIELDS.contains(&field_key)
+        || value.contains('\n')
+        || value.starts_with("-----BEGIN")
+    {
         return "••••••••".into();
     }
     let characters = value.trim().chars().collect::<Vec<_>>();
@@ -421,11 +439,12 @@ pub fn save_asset_with_links(
 }
 
 fn list_attachments(connection: &Connection, asset_id: &str) -> AppResult<Vec<AttachmentMeta>> {
-    let mut statement = connection.prepare("SELECT id,asset_id,filename,format,fingerprint,sha256,size_bytes,has_passphrase,expires_at,created_at FROM attachments WHERE asset_id=?1 ORDER BY created_at DESC")?;
+    let mut statement = connection.prepare("SELECT id,asset_id,filename,format,fingerprint,sha256,size_bytes,has_passphrase,expires_at,created_at,field_key FROM attachments WHERE asset_id=?1 ORDER BY created_at DESC")?;
     let rows = statement.query_map([asset_id], |row| {
         Ok(AttachmentMeta {
             id: row.get(0)?,
             asset_id: row.get(1)?,
+            field_key: row.get(10)?,
             filename: row.get(2)?,
             format: row.get(3)?,
             fingerprint: row.get(4)?,
@@ -601,14 +620,26 @@ pub fn purge_asset(connection: &mut Connection, asset_id: &str) -> AppResult<()>
     Ok(())
 }
 
+/// Imports a file for an asset. With `field_key` the file becomes the key
+/// material of that standard field and replaces the file the field held.
 pub fn add_attachment(
     connection: &Connection,
     asset_id: &str,
     source_path: &Path,
     passphrase: &str,
     expires_at: Option<String>,
+    field_key: Option<&str>,
 ) -> AppResult<AssetDetail> {
-    get_summary(connection, asset_id)?;
+    if let Some(field_key) = field_key {
+        // Everything that can be rejected is checked before the stored file is
+        // touched, so a failed import never costs the field its key material.
+        let asset = get_asset_for_edit(connection, asset_id)?;
+        if !asset.fields.iter().any(|field| field.key == field_key) {
+            return Err(AppError::NotFound);
+        }
+    } else {
+        get_summary(connection, asset_id)?;
+    }
     let metadata = fs::metadata(source_path)?;
     if metadata.len() > ATTACHMENT_LIMIT {
         return Err(AppError::AttachmentTooLarge);
@@ -627,11 +658,45 @@ pub fn add_attachment(
         .to_ascii_lowercase();
     let sha256 = hex::encode(digest);
     let fingerprint = format!("SHA256:{}", STANDARD_NO_PAD.encode(digest));
-    connection.execute(
-        "INSERT INTO attachments(id,asset_id,filename,format,fingerprint,sha256,size_bytes,has_passphrase,expires_at,data,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        params![Uuid::new_v4().to_string(), asset_id, filename, format, fingerprint, sha256, metadata.len() as i64, i64::from(!passphrase.is_empty()), expires_at, data, Utc::now().to_rfc3339()],
+    let transaction = connection.unchecked_transaction()?;
+    if let Some(field_key) = field_key {
+        transaction.execute(
+            "DELETE FROM attachments WHERE asset_id=?1 AND field_key=?2",
+            params![asset_id, field_key],
+        )?;
+    }
+    transaction.execute(
+        "INSERT INTO attachments(id,asset_id,filename,format,fingerprint,sha256,size_bytes,has_passphrase,expires_at,data,created_at,field_key) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+        params![Uuid::new_v4().to_string(), asset_id, filename, format, fingerprint, sha256, metadata.len() as i64, i64::from(!passphrase.is_empty()), expires_at, data, Utc::now().to_rfc3339(), field_key],
     )?;
+    transaction.commit()?;
     get_asset(connection, asset_id)
+}
+
+/// Removes the files linked to `field_keys`. Fields without a file, unknown
+/// fields and loosely attached files are left alone, so a repeated call is a no-op.
+pub fn clear_field_files(
+    connection: &Connection,
+    asset_id: &str,
+    field_keys: &[String],
+) -> AppResult<()> {
+    let field_keys: Vec<&str> = field_keys
+        .iter()
+        .map(String::as_str)
+        .filter(|key| !key.is_empty())
+        .collect();
+    if field_keys.is_empty() {
+        return Ok(());
+    }
+    get_summary(connection, asset_id)?;
+    let placeholders = std::iter::repeat_n("?", field_keys.len())
+        .collect::<Vec<_>>()
+        .join(",");
+    connection.execute(
+        &format!("DELETE FROM attachments WHERE asset_id=?1 AND field_key IN ({placeholders})"),
+        params_from_iter(std::iter::once(asset_id).chain(field_keys.iter().copied())),
+    )?;
+    Ok(())
 }
 
 pub fn export_attachment(
@@ -1134,7 +1199,7 @@ mod migration_tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         drop(connection);
         assert!(open_encrypted(&path, &[8_u8; 32]).is_err());
         let reopened = open_encrypted(&path, &key).unwrap();
@@ -1181,7 +1246,7 @@ mod migration_tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         assert_eq!(relation_table, "asset_relations");
     }
 
@@ -1265,6 +1330,22 @@ mod migration_tests {
                 .core_fields
                 .iter()
                 .all(|field| field.value != "test-secret")
+        );
+        // Pasted key material (multi-line or PEM-marked) never shows a line end.
+        assert_eq!(
+            masked_field_preview(
+                "public_key",
+                "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkq\n-----END PUBLIC KEY-----"
+            ),
+            "••••••••"
+        );
+        assert_eq!(
+            masked_field_preview("custom_1", "line one\nline two"),
+            "••••••••"
+        );
+        assert_eq!(
+            masked_field_preview("apiv3_key", "0123456789abcdef0123456789abcdef"),
+            "0123••••cdef"
         );
     }
 
@@ -1787,5 +1868,187 @@ mod migration_tests {
                 .folder_id,
             None
         );
+    }
+
+    #[test]
+    fn field_files_replace_the_previous_file_and_reject_unknown_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut connection =
+            initialize_database(&directory.path().join("vault.db"), &[11_u8; 32], "files").unwrap();
+        let asset_id = save_asset(
+            &mut connection,
+            serde_json::from_value(serde_json::json!({
+                "kind": "secret_file",
+                "title": "微信支付商户",
+                "fields": [
+                    { "key": "private_key", "label": "商户 API 私钥", "value": "", "sensitive": true },
+                    { "key": "public_key", "label": "公钥", "value": "", "sensitive": true }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+        .summary
+        .id;
+        let write = |name: &str, content: &[u8]| {
+            let path = directory.path().join(name);
+            fs::write(&path, content).unwrap();
+            path
+        };
+        let first = write("apiclient_key.pem", b"first private key");
+        let second = write("apiclient_key_v2.pem", b"second private key");
+        let public = write("apiclient_pub.pem", b"public key");
+        let loose = write("notes.txt", b"loose file");
+        let files_of = |key: &str| {
+            get_asset(&connection, &asset_id)
+                .unwrap()
+                .attachments
+                .iter()
+                .filter(|file| file.field_key.as_deref() == Some(key))
+                .map(|file| file.filename.clone())
+                .collect::<Vec<_>>()
+        };
+
+        add_attachment(
+            &connection,
+            &asset_id,
+            &first,
+            "",
+            None,
+            Some("private_key"),
+        )
+        .unwrap();
+        add_attachment(
+            &connection,
+            &asset_id,
+            &public,
+            "",
+            None,
+            Some("public_key"),
+        )
+        .unwrap();
+        add_attachment(&connection, &asset_id, &loose, "", None, None).unwrap();
+        // A field holds one file: importing again replaces the file it held.
+        add_attachment(
+            &connection,
+            &asset_id,
+            &second,
+            "",
+            None,
+            Some("private_key"),
+        )
+        .unwrap();
+        assert_eq!(files_of("private_key"), ["apiclient_key_v2.pem"]);
+        assert_eq!(files_of("public_key"), ["apiclient_pub.pem"]);
+        // A loosely attached file belongs to no field.
+        let loose_files = || {
+            get_asset(&connection, &asset_id)
+                .unwrap()
+                .attachments
+                .iter()
+                .filter(|file| file.field_key.is_none())
+                .map(|file| file.filename.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(loose_files(), ["notes.txt"]);
+
+        // A file can only be linked to a field of an existing asset, and a
+        // rejected import leaves the files already stored untouched.
+        for (asset, field) in [
+            (asset_id.as_str(), "missing"),
+            ("missing-asset", "private_key"),
+        ] {
+            assert!(matches!(
+                add_attachment(&connection, asset, &first, "", None, Some(field)),
+                Err(AppError::NotFound)
+            ));
+        }
+        let mut oversized = vec![0_u8; ATTACHMENT_LIMIT as usize + 1];
+        oversized[0] = 1;
+        assert!(matches!(
+            add_attachment(
+                &connection,
+                &asset_id,
+                &write("oversized.pem", &oversized),
+                "",
+                None,
+                Some("private_key")
+            ),
+            Err(AppError::AttachmentTooLarge)
+        ));
+        assert_eq!(files_of("private_key"), ["apiclient_key_v2.pem"]);
+
+        // Clearing drops linked files only, and can be repeated.
+        clear_field_files(
+            &connection,
+            &asset_id,
+            &[
+                "private_key".into(),
+                "public_key".into(),
+                "absent".into(),
+                String::new(),
+            ],
+        )
+        .unwrap();
+        clear_field_files(&connection, &asset_id, &["private_key".into()]).unwrap();
+        clear_field_files(&connection, &asset_id, &[]).unwrap();
+        let files = &get_asset(&connection, &asset_id).unwrap().attachments;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].filename, "notes.txt");
+        assert_eq!(files[0].field_key, None);
+        assert!(clear_field_files(&connection, "missing-asset", &["x".into()]).is_err());
+    }
+
+    #[test]
+    fn version_three_database_keeps_its_files_when_files_link_to_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.db");
+        let key = [12_u8; 32];
+        {
+            let connection = open_encrypted(&path, &key).unwrap();
+            connection.execute_batch(MIGRATION_1).unwrap();
+            connection.execute_batch(MIGRATION_2).unwrap();
+            connection.execute_batch(MIGRATION_3).unwrap();
+            connection.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL); INSERT INTO schema_migrations VALUES (1,''),(2,''),(3,''); INSERT INTO assets(id,kind,title,payload_json,tags_json,created_at,updated_at) VALUES ('a','secret_file','Old key','[]','[]','created','updated');").unwrap();
+            connection.execute(
+                "INSERT INTO attachments(id,asset_id,filename,format,fingerprint,sha256,size_bytes,data,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params!["f", "a", "old.pem", "pem", "SHA256:x", "00", 1_i64, vec![7_u8], "created"],
+            )
+            .unwrap();
+        }
+
+        let mut upgraded = initialize_database(&path, &key, "existing-vault").unwrap();
+        migrate(&upgraded).unwrap();
+        let version: i64 = upgraded
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 4);
+        // A file attached before fields could hold one stays loosely attached.
+        let existing = get_asset(&upgraded, "a").unwrap();
+        assert_eq!(existing.attachments.len(), 1);
+        assert_eq!(existing.attachments[0].filename, "old.pem");
+        assert_eq!(existing.attachments[0].field_key, None);
+
+        // The upgraded schema accepts files linked to a field.
+        let source = directory.path().join("linked.pem");
+        fs::write(&source, b"linked key").unwrap();
+        let mut input = get_asset_for_edit(&upgraded, "a").unwrap();
+        input.fields.push(SecretFieldInput {
+            key: "private_key".into(),
+            label: "私钥".into(),
+            value: String::new(),
+            sensitive: true,
+        });
+        save_asset(&mut upgraded, input).unwrap();
+        add_attachment(&upgraded, "a", &source, "", None, Some("private_key")).unwrap();
+        let files = get_asset(&upgraded, "a").unwrap().attachments;
+        assert_eq!(files.len(), 2);
+        let linked = files
+            .iter()
+            .find(|file| file.field_key.as_deref() == Some("private_key"))
+            .unwrap();
+        assert_eq!(linked.filename, "linked.pem");
     }
 }

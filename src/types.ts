@@ -81,6 +81,8 @@ export interface AssetListField {
 export interface AttachmentMeta {
   id: string;
   assetId: string;
+  /** Standard field whose key material this file holds; absent for a loosely attached file. */
+  fieldKey?: string | null;
   filename: string;
   format: string;
   fingerprint: string;
@@ -89,6 +91,20 @@ export interface AttachmentMeta {
   hasPassphrase: boolean;
   expiresAt?: string | null;
   createdAt: string;
+}
+
+export interface AssetFileImport {
+  /** Field the file is linked to; absent for a loosely attached file. */
+  fieldKey?: string;
+  path: string;
+}
+
+/** File work that follows a saved asset; asset and links always save first. */
+export interface AssetFileChanges {
+  /** A file linked to a field replaces the file that field held before. */
+  imports: AssetFileImport[];
+  /** Fields whose stored file is dropped because the field now holds a value or nothing. */
+  clearFields: string[];
 }
 
 export interface UsageBinding {

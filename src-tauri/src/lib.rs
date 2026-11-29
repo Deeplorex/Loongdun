@@ -112,6 +112,7 @@ pub fn run() {
             commands::add_attachment,
             commands::export_attachment,
             commands::delete_attachment,
+            commands::clear_asset_field_files,
             commands::list_projects,
             commands::save_project,
             commands::delete_project,

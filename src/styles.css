@@ -4200,6 +4200,165 @@ button {
   line-height: 1.55;
 }
 
+/* Key assets: a key type swaps the standard fields, and key material is pasted or imported. */
+.key-type-picker {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.key-type-picker__label {
+  margin-bottom: 9px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.key-type-picker__box {
+  padding: 13px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+
+.key-type-picker__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.key-type-picker__options button {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  background: var(--paper-deep);
+  font-size: 12px;
+  transition:
+    border-color 130ms ease,
+    color 130ms ease,
+    background 130ms ease;
+}
+
+.key-type-picker__options button:hover {
+  border-color: var(--forest);
+  color: var(--forest);
+}
+
+.key-type-picker__options button.active,
+.key-type-picker__options button.active:hover {
+  border-color: var(--forest);
+  color: var(--forest-dark);
+  background: var(--paper-raised);
+  font-weight: 700;
+}
+
+.standard-field-editor .field-slot--wide {
+  grid-column: 1 / -1;
+}
+
+.key-material__head {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.key-material__head label {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.key-material__mode {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-shrink: 0;
+}
+
+.key-material__options {
+  display: grid;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-deep);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.key-material__options button {
+  min-width: 46px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 11px;
+}
+
+.key-material__options button.active {
+  color: var(--forest-dark);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-soft);
+  font-weight: 700;
+}
+
+.key-material .secret-input--multiline textarea {
+  min-height: 104px;
+}
+
+.key-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.key-file .attachment-row {
+  width: 100%;
+}
+
+/* The loose file of a generic key sits under its fields rather than on their border. */
+.key-file-picker {
+  margin-top: 14px;
+}
+
+/* A file linked to a field is listed under that field's label. */
+.secret-view__file {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  align-items: center;
+  gap: 7px;
+  color: var(--forest);
+  background: var(--paper-deep);
+}
+
+.secret-view__file svg {
+  flex-shrink: 0;
+}
+
+.secret-view__file strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secret-view__file small {
+  font-family: Consolas, monospace;
+  white-space: nowrap;
+}
+
 @media (max-width: 720px) {
   .legal-tabs {
     grid-template-columns: 1fr;

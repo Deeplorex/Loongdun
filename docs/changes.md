@@ -1,5 +1,16 @@
 # Product changes
 
+## 2026-11-29 — 密钥 / 证书按类型建模，私钥与公钥支持值或文件
+
+- Type: `requirement`
+- 背景：「密钥文件」只有「文件口令 / 用途」两个字段加一个不分用途的附件，微信支付这类平台的商户私钥、商户证书、平台公钥、APIv3 密钥只能堆进自定义字段；服务器 SSH 私钥只能粘贴文本，公钥无处存放。
+- 类型：「密钥文件」演进为「密钥 / 证书」（`secret_file` 作为兼容代码名保留，同 `Service` 之于产品组成），类型名下新增**密钥类型**选择器，切换时换整套标准字段，与服务器「登录方式」同一模式：通用密钥文件（原字段与单个附件入口不变）、SSH 密钥、TLS / SSL 证书、代码签名证书、微信支付、支付宝开放平台、微信小程序 / 公众号、开放平台应用密钥、Apple 签名与发布、Android 签名密钥、PGP / GPG 密钥、Webhook / 签名密钥。字段按各平台实际签发的内容建模：微信支付为商户号、AppID、APIv3 密钥、APIv2 密钥、商户 API 私钥、商户 API 证书、商户证书序列号、微信支付公钥 / 平台证书、公钥 ID / 平台证书序列号、回调地址；支付宝同时兼容公钥模式（应用私钥 / 应用公钥 / 支付宝公钥）与证书模式（应用公钥证书 / 支付宝公钥证书 / 支付宝根证书）。类型以非敏感字段 `key_type`（值存类型名）保存在原 payload 中，不改动 `assets` 表的 kind 约束，旧「密钥文件」凭证缺省识别为通用类型。切换类型按模板顺序重排字段、丢弃其他类型的字段、保留自定义字段；微信支付 / 支付宝 / 微信公众平台 / Apple Developer 的平台字段在为空或等于上一类型默认值时自动带出，用户手填的平台不变。平台目录新增「微信支付」「微信公众平台」「Apple Developer」，「支付宝」「Apple」开放给密钥类型，并补支付宝品牌图标。
+- 值 / 文件：所有密钥内容字段（私钥、公钥、证书、密钥库、描述文件等，见 `FILE_FIELD_KEYS`）以及服务器的「SSH 私钥」都带「值 | 文件」切换。值 = 粘贴文本，存为敏感字段；文件 = 选择本地文件，保存时加密导入并与该字段关联。一个字段只持有其一：选了文件的字段保存时清空其文本值；填了值的字段保存时移除其已存文件，输入框下方会先写明「保存后用填写的内容替换已存文件」；移除文件同样先写明后生效。平台只以文件形式发放的材料（微信支付的私钥 / 证书 / 平台公钥、支付宝的三张证书、小程序代码上传私钥、Apple 的证书 / 描述文件 / .p8、Android 签名文件、.pfx）默认进入文件模式，其余默认粘贴。服务器的 SSH 私钥默认仍是粘贴，原行为不变。
+- 存储：迁移 `0004_attachment_field_key.sql` 给 `attachments` 加可空列 `field_key`（`ALTER TABLE … ADD COLUMN`，旧附件保持为无字段的普通附件）。`add_attachment` 新增可选 `field_key`：必须是该凭证已有的字段，否则按找不到记录拒绝；先完成全部校验与读取文件，再在一个事务里删除该字段原有文件并写入新文件，失败不会丢掉已存文件。新增幂等命令 `clear_asset_field_files(asset_id, field_keys)`，只删除这些字段关联的文件。保存编排顺序为「保存凭证 → 清除被替换的字段文件 → 导入新文件」，导入失败重试时清除可安全重复。
+- 展示：详情面板把字段关联的文件显示在该字段下方（文件名、格式、大小，可导出 / 删除），无值的字段不再显示「—」；「密钥文件」区只列未关联字段的附件，字段已不存在的失联附件也归入此处。列表预览中，粘贴进字段的密钥材料（多行或以 `-----BEGIN` 开头）与证书 / 密钥库口令一律完全脱敏，不再显示首尾字符。`?demo` 演示模式新增「商城微信支付」示例并模拟附件与字段的关联。
+- 样式与词条：`styles.css` 新增 `.key-type-picker*`、`.key-material*`、`.secret-view__file`；密钥内容字段粘贴时占满整行、选文件时与相邻字段并排，通用密钥的「选择密钥或证书文件」按钮与上方字段拉开间距；`i18n.tsx` 补全部类型、字段、占位与提示的中英词条，移除不再使用的「遮罩 / 显示 SSH 私钥」「例如：服务器 SSH 私钥」。无新第三方依赖。
+- Tests: `src-tauri/src/storage.rs` 新增 `field_files_replace_the_previous_file_and_reject_unknown_fields`（同字段重复导入替换；未知字段、不存在的凭证、超限文件被拒且已存文件不变；清除只影响关联文件且可重复）与 `version_three_database_keeps_its_files_when_files_link_to_fields`（v3 库带附件升级到 v4，旧附件保留为无字段，升级后可按字段导入），`asset_round_trip_masks_sensitive_values` 补多行 / PEM / 新口令字段的脱敏断言。前端 `src/lib/assetTemplates.test.ts` 覆盖各类型字段、密钥内容字段一律敏感、切换类型的保留与丢弃规则、平台默认值与口令字段选择；`src/components/AssetEditor.test.tsx` 覆盖类型选择器、文件导入（含清空同字段文本）、粘贴保存、已存文件的展示 / 替换 / 移除、服务器 SSH 私钥走文件；`src/components/DetailPanel.test.tsx` 覆盖文件随字段展示与失联附件归入密钥文件区；`src/App.test.tsx` 覆盖「保存 → 清除 → 导入」的编排与顺序；`src/lib/platformCatalog.test.ts` 覆盖新增平台与别名归一。`corepack pnpm vitest run`（136 项）、`corepack pnpm typecheck`、`corepack pnpm lint`、`cargo test --lib`（48 项）、`cargo clippy --all-targets -- -D warnings`、`cargo fmt -- --check` 通过。
+
 ## 2026-11-18 — 建立关联的选择器支持输入联想筛选
 
 - Type: `requirement`

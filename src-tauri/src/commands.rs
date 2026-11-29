@@ -204,6 +204,7 @@ pub async fn add_attachment(
     source_path: String,
     passphrase: String,
     expires_at: Option<String>,
+    field_key: Option<String>,
 ) -> CommandResult<AssetDetail> {
     command(state.with_session(|session| {
         storage::add_attachment(
@@ -212,7 +213,21 @@ pub async fn add_attachment(
             Path::new(&source_path),
             &passphrase,
             expires_at,
+            field_key.as_deref(),
         )
+    }))
+}
+
+/// Drops the files linked to `field_keys`, leaving loosely attached files alone.
+/// Idempotent, so the editor can retry a save whose later file import failed.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn clear_asset_field_files(
+    state: State<'_, AppState>,
+    asset_id: String,
+    field_keys: Vec<String>,
+) -> CommandResult<()> {
+    command(state.with_session(|session| {
+        storage::clear_field_files(&session.connection, &asset_id, &field_keys)
     }))
 }
 

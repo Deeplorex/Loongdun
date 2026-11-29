@@ -3,24 +3,35 @@ import { Dices, Eye, EyeOff, Plus, Star, Trash2, X } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { AssetLinksEditor } from "./AssetLinksEditor";
 import { DEFAULT_GENERATOR_RULES, PasswordGeneratorPanel } from "./PasswordGeneratorPanel";
+import { KeyMaterialField, type KeyMaterialMode } from "./KeyMaterialField";
 import {
   emptyAsset,
   FIELD_TEMPLATES,
+  fileDefaultFields,
+  FILE_FIELD_KEYS,
   GENERATABLE_FIELD_KEYS,
+  getKeyType,
   getServerAuthMethod,
+  KEY_MANAGED_FIELD_KEYS,
+  KEY_TYPE_LABELS,
+  keyTypeFields,
   KIND_LABELS,
   SERVER_AUTH_LABELS,
   SERVER_MANAGED_FIELD_KEYS,
+  type KeyType,
   type ServerAuthMethod,
   switchAssetKind,
+  switchKeyType,
   switchServerAuthMethod,
 } from "../lib/assetTemplates";
 import { normalizePlatformName, platformOptionsFor } from "../lib/platformCatalog";
 import { useI18n } from "../lib/i18n";
 import type {
+  AssetFileChanges,
   AssetInput,
   AssetKind,
   AssetSummary,
+  AttachmentMeta,
   Folder,
   PasswordGeneratorOptions,
   SecretFieldInput,
@@ -30,6 +41,8 @@ import type {
 interface AssetEditorProps {
   projects?: Project[];
   initial?: AssetInput | null;
+  /** Files already stored for `initial`; a key material field shows the file it holds. */
+  attachments?: AttachmentMeta[];
   assets: AssetSummary[];
   folders: Folder[];
   generatorRules?: PasswordGeneratorOptions;
@@ -37,9 +50,23 @@ interface AssetEditorProps {
   onCancel: () => void;
   onSave: (
     input: AssetInput,
-    sourcePath?: string,
+    files?: AssetFileChanges,
     onPersisted?: (id: string) => void,
   ) => Promise<void>;
+}
+
+const SERVER_FILE_FIELD_KEYS = new Set(["private_key"]);
+const NO_ATTACHMENTS: AttachmentMeta[] = [];
+
+// A field holding a stored file opens as a file, and so does material the
+// platform only hands out as a file, unless a value is already pasted.
+function initialFileModes(draft: AssetInput, attachments: AttachmentMeta[]): Set<string> {
+  const modes = new Set<string>();
+  for (const file of attachments) if (file.fieldKey) modes.add(file.fieldKey);
+  if (draft.kind !== "secret_file") return modes;
+  const filled = new Set(draft.fields.filter((item) => item.value.trim()).map((item) => item.key));
+  for (const key of fileDefaultFields(draft)) if (!filled.has(key)) modes.add(key);
+  return modes;
 }
 
 const ENVIRONMENT_KINDS = new Set<AssetKind>(["api_credential", "server", "database"]);
@@ -56,7 +83,7 @@ const TITLE_PLACEHOLDERS: Record<AssetKind, string> = {
   server: "例如：家庭服务器",
   database: "例如：家庭服务数据库",
   recovery: "例如：硬盘恢复密钥",
-  secret_file: "例如：服务器 SSH 私钥",
+  secret_file: "例如：微信支付商户私钥",
 };
 const SERVER_OS_OPTIONS = [
   "Ubuntu Linux",
@@ -122,11 +149,54 @@ const FIELD_PLACEHOLDERS: Record<string, string> = {
   license_key: "许可证密钥",
   passphrase: "文件口令",
   purpose: "用途",
+  private_key: "粘贴 PEM / OpenSSH 私钥内容",
+  public_key: "粘贴公钥内容",
+  key_fingerprint: "SHA256:…",
+  certificate: "粘贴 PEM 证书内容",
+  ca_chain: "粘贴中间证书或 CA 证书内容",
+  cert_password: "PFX / JKS 文件口令",
+  domain: "www.example.com",
+  issuer: "Let's Encrypt / 阿里云",
+  signing_cert: "粘贴证书文件内容",
+  cert_thumbprint: "SHA-1 / SHA-256 指纹",
+  mchid: "10 位数字商户号",
+  appid: "wx… / 2021…",
+  apiv3_key: "32 位字母与数字",
+  api_key_v2: "32 位字母与数字",
+  cert_serial: "商户 API 证书序列号",
+  platform_key: "粘贴微信支付公钥或平台证书内容",
+  platform_serial: "PUB_KEY_ID_… / 平台证书序列号",
+  notify_url: "https://example.com/api/notify",
+  alipay_public_key: "粘贴支付宝公钥内容",
+  app_cert: "粘贴应用公钥证书内容",
+  alipay_cert: "粘贴支付宝公钥证书内容",
+  root_cert: "粘贴支付宝根证书内容",
+  aes_key: "AES 密钥",
+  app_secret: "平台生成的应用密钥",
+  upload_key: "粘贴 private.wx….key 的内容",
+  encoding_aes_key: "43 位消息加解密密钥",
+  redirect_uri: "https://example.com/callback",
+  team_id: "10 位 Team ID",
+  provisioning_profile: "粘贴描述文件内容",
+  asc_key: "粘贴 .p8 私钥内容",
+  asc_key_id: "ASC 密钥 ID",
+  apns_key: "粘贴 .p8 私钥内容",
+  apns_key_id: "APNs 密钥 ID",
+  keystore: "粘贴 Base64 编码的文件内容",
+  keystore_password: "输入口令",
+  key_alias: "例如：release",
+  key_password: "输入口令",
+  key_sha1: "SHA1 / MD5 签名指纹",
+  key_id: "例如：0x1A2B3C4D",
+  signing_secret: "whsec_… / 签名密钥",
+  algorithm: "HMAC-SHA256 / MD5 / RSA-SHA256",
+  endpoint_url: "https://example.com/webhook",
 };
 
 export function AssetEditor({
   initial,
   assets,
+  attachments = NO_ATTACHMENTS,
   folders,
   projects = [],
   generatorRules,
@@ -142,21 +212,39 @@ export function AssetEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [sourcePath, setSourcePath] = useState("");
+  const [fileModes, setFileModes] = useState<Set<string>>(() =>
+    initialFileModes(draft, attachments),
+  );
+  const [pendingFiles, setPendingFiles] = useState<Map<string, string>>(() => new Map());
+  const [removedFiles, setRemovedFiles] = useState<Set<string>>(() => new Set());
   const isEdit = Boolean(initial?.id);
   const valid = draft.title.trim().length > 0;
   const serverAuthMethod = getServerAuthMethod(draft);
+  const keyType = draft.kind === "secret_file" ? getKeyType(draft) : null;
   const platformOptions = platformOptionsFor(draft.kind);
+  const standardTemplates =
+    draft.kind === "server"
+      ? []
+      : draft.kind === "secret_file"
+        ? keyTypeFields(draft)
+        : FIELD_TEMPLATES[draft.kind];
   const standardFieldKeys =
     draft.kind === "server"
       ? SERVER_MANAGED_FIELD_KEYS
-      : new Set(FIELD_TEMPLATES[draft.kind].map((item) => item.key));
-  const standardFields =
-    draft.kind === "server"
-      ? []
-      : FIELD_TEMPLATES[draft.kind].map((template) => ({
-          ...template,
-          value: draft.fields.find((item) => item.key === template.key)?.value ?? template.value,
-        }));
+      : draft.kind === "secret_file"
+        ? KEY_MANAGED_FIELD_KEYS
+        : new Set(standardTemplates.map((item) => item.key));
+  // The key type picker above the fields owns that value, like the login-method picker.
+  const standardFields = standardTemplates
+    .filter((item) => item.key !== "key_type")
+    .map((template) => ({
+      ...template,
+      value: draft.fields.find((item) => item.key === template.key)?.value ?? template.value,
+    }));
+  const fileFieldKeys = draft.kind === "server" ? SERVER_FILE_FIELD_KEYS : FILE_FIELD_KEYS;
+  const storedFiles = new Map(
+    attachments.filter((file) => file.fieldKey).map((file) => [file.fieldKey as string, file]),
+  );
   const customFields = draft.fields
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => !standardFieldKeys.has(item.key));
@@ -205,6 +293,71 @@ export function AssetEditor({
     setRevealed(new Set());
     setGeneratorField(null);
   };
+  const changeKind = (kind: AssetKind) => {
+    const switched = switchAssetKind(draft, kind);
+    setDraft(switched);
+    setSourcePath("");
+    setFileModes(initialFileModes(switched, []));
+    setPendingFiles(new Map());
+    setRemovedFiles(new Set());
+  };
+  const changeKeyType = (next: KeyType) => {
+    const switched = switchKeyType(draft, next);
+    const kept = new Set(switched.fields.map((item) => item.key));
+    const hasValue = (key: string) =>
+      Boolean(switched.fields.find((item) => item.key === key)?.value.trim());
+    setDraft(switched);
+    setFileModes(
+      (current) =>
+        new Set(
+          [...current, ...fileDefaultFields(switched)].filter(
+            (key) => kept.has(key) && (current.has(key) || storedFiles.has(key) || !hasValue(key)),
+          ),
+        ),
+    );
+    setPendingFiles((current) => new Map([...current].filter(([key]) => kept.has(key))));
+    setRevealed(new Set());
+    setGeneratorField(null);
+  };
+  const setFileMode = (key: string, mode: KeyMaterialMode) => {
+    setFileModes((current) => {
+      const next = new Set(current);
+      mode === "file" ? next.add(key) : next.delete(key);
+      return next;
+    });
+    // A picked file that was never saved is abandoned when the field returns to a value.
+    if (mode === "value")
+      setPendingFiles((current) => {
+        if (!current.has(key)) return current;
+        const next = new Map(current);
+        next.delete(key);
+        return next;
+      });
+  };
+  const setPendingFile = (key: string, path: string) => {
+    setPendingFiles((current) => {
+      const next = new Map(current);
+      path ? next.set(key, path) : next.delete(key);
+      return next;
+    });
+    setError("");
+  };
+  const dropStoredFile = (key: string) => setRemovedFiles((current) => new Set(current).add(key));
+  const materialField = (key: string) => ({
+    mode: fileModes.has(key) ? ("file" as const) : ("value" as const),
+    onModeChange: (mode: KeyMaterialMode) => setFileMode(key, mode),
+    value: fieldValue(key),
+    revealed: revealed.has(key),
+    onToggleReveal: () => toggleReveal(key),
+    onValueChange: (value: string) => updateFieldValue(key, value),
+    storedFile: removedFiles.has(key) ? undefined : storedFiles.get(key),
+    droppedFileName: removedFiles.has(key) ? storedFiles.get(key)?.filename : undefined,
+    pendingPath: pendingFiles.get(key) ?? "",
+    onPendingChange: (path: string) => setPendingFile(key, path),
+    onDropStored: () => dropStoredFile(key),
+    disabled: saving,
+    onError: setError,
+  });
   const generatorPanel = (fieldKey: string, applyValue: (value: string) => void) =>
     generatorField === fieldKey ? (
       <PasswordGeneratorPanel
@@ -232,28 +385,50 @@ export function AssetEditor({
     setError("");
     try {
       const prepared =
-        draft.kind === "server" ? switchServerAuthMethod(draft, serverAuthMethod) : draft;
-      const standardTemplates = new Map(
-        FIELD_TEMPLATES[prepared.kind].map((item) => [item.key, item]),
-      );
+        draft.kind === "server"
+          ? switchServerAuthMethod(draft, serverAuthMethod)
+          : draft.kind === "secret_file" && keyType
+            ? switchKeyType(draft, keyType)
+            : draft;
+      const fieldTemplates = new Map(standardTemplates.map((item) => [item.key, item]));
       const normalizedFields = prepared.fields.map((item) => {
-        const template = standardTemplates.get(item.key);
+        const template = fieldTemplates.get(item.key);
         return prepared.kind !== "server" && template
           ? { ...item, label: template.label, sensitive: template.sensitive }
           : item;
       });
+      // Key material is one or the other: a field importing a file gives up its
+      // value, and a field holding a value (or gone with its key type) gives up
+      // the file it stored.
+      const imports: AssetFileChanges["imports"] = [];
+      const clearFields = new Set(removedFiles);
+      const keptKeys = new Set(normalizedFields.map((item) => item.key));
+      if (keyType === "generic" && sourcePath) imports.push({ path: sourcePath });
+      for (const [key, path] of pendingFiles) {
+        if (!keptKeys.has(key)) continue;
+        imports.push({ fieldKey: key, path });
+        clearFields.delete(key);
+      }
+      for (const key of storedFiles.keys()) {
+        const field = normalizedFields.find((item) => item.key === key);
+        if (!field || (!fileModes.has(key) && field.value.trim())) clearFields.add(key);
+      }
+      const importing = new Set(imports.map((file) => file.fieldKey));
       const username = normalizedFields.find((item) => item.key === "username")?.value.trim();
       const input = {
         ...prepared,
-        fields: normalizedFields,
+        fields: normalizedFields.map((item) =>
+          importing.has(item.key) ? { ...item, value: "" } : item,
+        ),
         title: prepared.title.trim(),
         platform: normalizePlatformName(prepared.platform),
         usernameHint: username || "",
         environment: ENVIRONMENT_KINDS.has(prepared.kind) ? prepared.environment.trim() : "",
         tags: prepared.tags.filter(Boolean),
       };
-      if (draft.kind === "secret_file" && sourcePath) {
-        await onSave(input, sourcePath, (id) =>
+      const files: AssetFileChanges = { imports, clearFields: [...clearFields] };
+      if (imports.length > 0 || files.clearFields.length > 0) {
+        await onSave(input, files, (id) =>
           setDraft((current) => ({
             ...current,
             id,
@@ -306,7 +481,7 @@ export function AssetEditor({
                     aria-pressed={draft.kind === kind}
                     className={draft.kind === kind ? "active" : ""}
                     key={kind}
-                    onClick={() => setDraft((current) => switchAssetKind(current, kind))}
+                    onClick={() => changeKind(kind)}
                   >
                     {t(KIND_LABELS[kind])}
                   </button>
@@ -438,6 +613,27 @@ export function AssetEditor({
               </button>
             </div>
 
+            {keyType && (
+              <fieldset className="key-type-picker">
+                <legend className="key-type-picker__label">{t("密钥类型")}</legend>
+                <div className="key-type-picker__box">
+                  <div className="key-type-picker__options">
+                    {(Object.keys(KEY_TYPE_LABELS) as KeyType[]).map((type) => (
+                      <button
+                        type="button"
+                        key={type}
+                        className={keyType === type ? "active" : ""}
+                        aria-pressed={keyType === type}
+                        onClick={() => changeKeyType(type)}
+                      >
+                        {t(KEY_TYPE_LABELS[type])}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </fieldset>
+            )}
+
             {draft.kind === "server" && (
               <section className="server-connection-fields" aria-label={t("服务器连接信息")}>
                 <div className="server-field-grid">
@@ -551,41 +747,14 @@ export function AssetEditor({
                     </div>
                   ) : (
                     <>
-                      <div className="field-group span-two">
-                        <span>{t("SSH 私钥")}</span>
-                        <div
-                          className={`secret-input secret-input--multiline ${
-                            revealed.has("private_key") ? "is-revealed" : ""
-                          }`}
-                        >
-                          <textarea
-                            rows={5}
-                            value={fieldValue("private_key")}
-                            name="server-private-key"
-                            autoComplete="off"
-                            spellCheck={false}
-                            onChange={(event) =>
-                              updateFieldValue("private_key", event.target.value)
-                            }
-                            aria-label={t("SSH 私钥")}
-                            placeholder={t("粘贴 OpenSSH、PEM 或 PPK 私钥内容")}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => toggleReveal("private_key")}
-                            aria-label={
-                              revealed.has("private_key") ? t("遮罩 SSH 私钥") : t("显示 SSH 私钥")
-                            }
-                          >
-                            {revealed.has("private_key") ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                          {!revealed.has("private_key") && fieldValue("private_key") && (
-                            <span className="secret-input__mask" aria-hidden="true">
-                              {t("私钥已填写")}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                      <KeyMaterialField
+                        id={`${titleId}-server-private-key`}
+                        className="span-two"
+                        label="SSH 私钥"
+                        filledText={t("私钥已填写")}
+                        placeholder={t("粘贴 OpenSSH、PEM 或 PPK 私钥内容")}
+                        {...materialField("private_key")}
+                      />
                       <div className="field-group span-two">
                         <span>{t("密钥口令（可选）")}</span>
                         <div className="secret-input secret-input--generatable">
@@ -635,81 +804,94 @@ export function AssetEditor({
                 className="standard-field-editor"
                 aria-label={t("{kind}标准字段", { kind: t(KIND_LABELS[draft.kind]) })}
               >
-                {standardFields.map((item) => (
-                  <div className="field-slot" key={item.key}>
-                    <label htmlFor={`${titleId}-standard-${item.key}`}>
-                      <span>{t(item.label)}</span>
-                      {STANDARD_FIELD_OPTIONS[item.key] ? (
-                        <select
-                          id={`${titleId}-standard-${item.key}`}
-                          value={item.value}
-                          name={`standard-${item.key}`}
-                          onChange={(event) => updateFieldValue(item.key, event.target.value)}
-                        >
-                          <option value="">{t("未选择")}</option>
-                          {item.value &&
-                            !STANDARD_FIELD_OPTIONS[item.key]?.includes(item.value) && (
-                              <option value={item.value}>
-                                {item.value} ({t("已有值")})
+                {standardFields.map((item) =>
+                  fileFieldKeys.has(item.key) ? (
+                    <KeyMaterialField
+                      key={item.key}
+                      id={`${titleId}-standard-${item.key}`}
+                      label={item.label}
+                      filledText={t("已填写内容")}
+                      placeholder={t(FIELD_PLACEHOLDERS[item.key])}
+                      {...materialField(item.key)}
+                    />
+                  ) : (
+                    <div className="field-slot" key={item.key}>
+                      <label htmlFor={`${titleId}-standard-${item.key}`}>
+                        <span>{t(item.label)}</span>
+                        {STANDARD_FIELD_OPTIONS[item.key] ? (
+                          <select
+                            id={`${titleId}-standard-${item.key}`}
+                            value={item.value}
+                            name={`standard-${item.key}`}
+                            onChange={(event) => updateFieldValue(item.key, event.target.value)}
+                          >
+                            <option value="">{t("未选择")}</option>
+                            {item.value &&
+                              !STANDARD_FIELD_OPTIONS[item.key]?.includes(item.value) && (
+                                <option value={item.value}>
+                                  {item.value} ({t("已有值")})
+                                </option>
+                              )}
+                            {STANDARD_FIELD_OPTIONS[item.key]?.map((option) => (
+                              <option key={option} value={option}>
+                                {t(option)}
                               </option>
-                            )}
-                          {STANDARD_FIELD_OPTIONS[item.key]?.map((option) => (
-                            <option key={option} value={option}>
-                              {t(option)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : item.sensitive ? (
-                        <div
-                          className={`secret-input ${
-                            GENERATABLE_FIELD_KEYS.has(item.key) ? "secret-input--generatable" : ""
-                          }`}
-                        >
+                            ))}
+                          </select>
+                        ) : item.sensitive ? (
+                          <div
+                            className={`secret-input ${
+                              GENERATABLE_FIELD_KEYS.has(item.key)
+                                ? "secret-input--generatable"
+                                : ""
+                            }`}
+                          >
+                            <input
+                              id={`${titleId}-standard-${item.key}`}
+                              type={revealed.has(item.key) ? "text" : "password"}
+                              value={item.value}
+                              name={`standard-${item.key}`}
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder={t(FIELD_PLACEHOLDERS[item.key])}
+                              onChange={(event) => updateFieldValue(item.key, event.target.value)}
+                            />
+                            {GENERATABLE_FIELD_KEYS.has(item.key) && generateButton(item.key)}
+                            <button
+                              type="button"
+                              onClick={() => toggleReveal(item.key)}
+                              aria-label={
+                                revealed.has(item.key)
+                                  ? t("隐藏 {label}", { label: t(item.label) })
+                                  : t("显示 {label}", { label: t(item.label) })
+                              }
+                            >
+                              {revealed.has(item.key) ? <EyeOff size={16} /> : <Eye size={16} />}
+                            </button>
+                          </div>
+                        ) : (
                           <input
                             id={`${titleId}-standard-${item.key}`}
-                            type={revealed.has(item.key) ? "text" : "password"}
+                            type={item.key === "login_url" ? "url" : "text"}
                             value={item.value}
                             name={`standard-${item.key}`}
                             autoComplete="off"
                             spellCheck={false}
+                            inputMode={item.key === "port" ? "numeric" : undefined}
                             placeholder={t(FIELD_PLACEHOLDERS[item.key])}
                             onChange={(event) => updateFieldValue(item.key, event.target.value)}
                           />
-                          {GENERATABLE_FIELD_KEYS.has(item.key) && generateButton(item.key)}
-                          <button
-                            type="button"
-                            onClick={() => toggleReveal(item.key)}
-                            aria-label={
-                              revealed.has(item.key)
-                                ? t("隐藏 {label}", { label: t(item.label) })
-                                : t("显示 {label}", { label: t(item.label) })
-                            }
-                          >
-                            {revealed.has(item.key) ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                      ) : (
-                        <input
-                          id={`${titleId}-standard-${item.key}`}
-                          type={item.key === "login_url" ? "url" : "text"}
-                          value={item.value}
-                          name={`standard-${item.key}`}
-                          autoComplete="off"
-                          spellCheck={false}
-                          inputMode={item.key === "port" ? "numeric" : undefined}
-                          placeholder={t(FIELD_PLACEHOLDERS[item.key])}
-                          onChange={(event) => updateFieldValue(item.key, event.target.value)}
-                        />
-                      )}
-                    </label>
-                    {generatorPanel(item.key, (value) => updateFieldValue(item.key, value))}
-                  </div>
-                ))}
+                        )}
+                      </label>
+                      {generatorPanel(item.key, (value) => updateFieldValue(item.key, value))}
+                    </div>
+                  ),
+                )}
               </section>
             )}
 
-            {draft.kind === "secret_file" && (
-              <section className="field-group" aria-label={t("密钥文件")}>
+            {keyType === "generic" && (
+              <section className="field-group key-file-picker" aria-label={t("密钥文件")}>
                 <button
                   type="button"
                   className="secondary-button"
