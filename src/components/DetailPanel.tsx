@@ -5,6 +5,7 @@ import {
   Clipboard,
   Download,
   Eye,
+  EyeOff,
   FileKey2,
   GitBranch,
   Link2,
@@ -104,6 +105,7 @@ export function DetailPanel({
   const [relationType, setRelationType] = useState<AssetRelationType>("used_to_register");
   const [relationNotes, setRelationNotes] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [showEmptyFields, setShowEmptyFields] = useState(false);
   const revealTimers = useRef(new Map<string, number>());
   const bindingOptions = projects.flatMap((project) => [
     { key: `project:${project.id}`, name: `${project.name} (${t("产品")})` },
@@ -195,6 +197,12 @@ export function DetailPanel({
   );
   const fileFor = (fieldKey: string) =>
     detail.attachments.find((file) => file.fieldKey === fieldKey);
+  const populatedFields = detail.fields.filter(
+    (field) => field.hasValue || Boolean(fileFor(field.key)),
+  );
+  const emptyFields = detail.fields.filter((field) => !field.hasValue && !fileFor(field.key));
+  const canFoldEmpty = populatedFields.length > 0 && emptyFields.length > 0;
+  const visibleFields = canFoldEmpty && !showEmptyFields ? populatedFields : detail.fields;
   const reveal = async (fieldKey: string) => {
     try {
       const result = await onReveal(summary.id, fieldKey);
@@ -323,13 +331,11 @@ export function DetailPanel({
             className={`detail-sigil detail-sigil--${summary.kind}`}
           />
           <div className="detail-head__copy">
-            <div className="detail-head__line">
-              <p className="eyebrow">{t(KIND_LABELS[summary.kind])}</p>
-            </div>
             <h2>{summary.title}</h2>
             <p>
-              {[summary.platform, summary.usernameHint].filter(Boolean).join(" · ") ||
-                t("尚未填写平台信息")}
+              {[t(KIND_LABELS[summary.kind]), summary.platform, summary.usernameHint]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <div className="detail-head__actions">
@@ -409,7 +415,7 @@ export function DetailPanel({
         </header>
 
         <div className="detail-scroll">
-          <div className="fact-strip">
+          <div className="detail-meta-bar">
             <span>
               <small>{t("环境")}</small>
               <strong>{formatEnvironment(summary.environment, language) || t("通用")}</strong>
@@ -430,7 +436,7 @@ export function DetailPanel({
                 <h3>{t("凭证字段")}</h3>
               </div>
               <span className="secure-note">
-                <ShieldCheck size={14} />
+                <ShieldCheck size={13} />
                 {revealSeconds} {t("秒后隐藏")}
               </span>
             </div>
@@ -438,7 +444,7 @@ export function DetailPanel({
               {detail.fields.length === 0 ? (
                 <p className="section-empty">{t("尚未添加字段。")}</p>
               ) : (
-                detail.fields.map((field) => {
+                visibleFields.map((field) => {
                   const file = fileFor(field.key);
                   return (
                     <div className="secret-view" key={field.key}>
@@ -483,7 +489,7 @@ export function DetailPanel({
                               })}
                               disabled={busy}
                             >
-                              <Eye size={16} />
+                              {revealed[field.key] ? <EyeOff size={15} /> : <Eye size={15} />}
                             </button>
                           )}
                           {field.hasValue && (
@@ -493,7 +499,7 @@ export function DetailPanel({
                               aria-label={t("复制{label}", { label: t(field.label) })}
                               disabled={busy}
                             >
-                              {copied === field.key ? <Check size={16} /> : <Clipboard size={16} />}
+                              {copied === field.key ? <Check size={15} /> : <Clipboard size={15} />}
                             </button>
                           )}
                           {file && (
@@ -504,7 +510,7 @@ export function DetailPanel({
                                 aria-label={t("导出文件")}
                                 disabled={busy}
                               >
-                                <Download size={16} />
+                                <Download size={15} />
                               </button>
                               <button
                                 type="button"
@@ -513,7 +519,7 @@ export function DetailPanel({
                                 aria-label={t("删除文件")}
                                 disabled={busy}
                               >
-                                <Trash2 size={16} />
+                                <Trash2 size={15} />
                               </button>
                             </>
                           )}
@@ -524,6 +530,17 @@ export function DetailPanel({
                 })
               )}
             </div>
+            {canFoldEmpty && (
+              <button
+                type="button"
+                className="text-button empty-fields-toggle"
+                onClick={() => setShowEmptyFields((current) => !current)}
+              >
+                {showEmptyFields
+                  ? t("收起未填写字段")
+                  : t("展开未填写字段 ({count})", { count: emptyFields.length })}
+              </button>
+            )}
           </section>
 
           <section className="detail-section">
@@ -580,8 +597,8 @@ export function DetailPanel({
             )}
             <div className="binding-list">
               {detail.bindings.length === 0 ? (
-                <div className="section-empty-box">
-                  <Link2 size={20} />
+                <div className="inline-empty">
+                  <Link2 size={15} />
                   <span>{t("还没有使用位置")}</span>
                   <small>{t("添加关联后，这里会显示这条凭证用在了哪里。")}</small>
                 </div>
@@ -693,8 +710,8 @@ export function DetailPanel({
             )}
             <div className="binding-list">
               {detail.assetRelations.length === 0 ? (
-                <div className="section-empty-box">
-                  <GitBranch size={20} />
+                <div className="inline-empty">
+                  <GitBranch size={15} />
                   <span>{t("还没有关联凭证")}</span>
                   <small>{t("关联邮箱、平台账号和它们签发的密钥。")}</small>
                 </div>

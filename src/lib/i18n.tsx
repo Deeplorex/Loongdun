@@ -15,6 +15,20 @@ const STORAGE_KEY = "loongdun-language";
 
 const english: Record<string, string> = {
   龙盾: "Loongdun",
+  最小化: "Minimize",
+  最大化: "Maximize",
+  还原窗口: "Restore window",
+  关闭窗口: "Close window",
+  清除搜索: "Clear search",
+  显示主密码: "Show master password",
+  隐藏主密码: "Hide master password",
+  显示恢复密钥: "Show recovery key",
+  隐藏恢复密钥: "Hide recovery key",
+  常规: "General",
+  安全与解锁: "Security & unlock",
+  备份与恢复: "Backup & recovery",
+  "展开未填写字段 ({count})": "Show empty fields ({count})",
+  收起未填写字段: "Hide empty fields",
   查看许可原文: "View license text",
   "许可文本加载失败，请重试。": "Could not load the license text. Please retry.",
 

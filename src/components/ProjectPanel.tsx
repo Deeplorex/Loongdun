@@ -1,4 +1,15 @@
-import { Boxes, Component, GitBranch, Layers3, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import {
+  Boxes,
+  Component,
+  GitBranch,
+  KeyRound,
+  Layers3,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { consumerPath, formatEnvironment } from "../lib/format";
 import { useI18n } from "../lib/i18n";
@@ -164,29 +175,24 @@ export function ProjectPanel({
   return (
     <section className="projects-view">
       <aside className="projects-list">
-        <header>
-          <div>
-            <h1>{t("产品")}</h1>
-          </div>
+        <header className="projects-list__head">
+          <h1>{t("产品")}</h1>
           <button
             type="button"
             className="primary-icon"
             onClick={() => openProduct()}
             aria-label={t("新建产品")}
           >
-            <Plus size={20} />
+            <Plus size={16} />
           </button>
         </header>
-        <p className="projects-list__intro">{t("管理产品以及它们使用的凭证。")}</p>
         {projects.length === 0 ? (
-          <div className="empty-list">
-            <span>
-              <Boxes size={23} />
-            </span>
+          <div className="empty-list empty-list--compact">
+            <Boxes size={22} className="empty-list__icon" />
             <h3>{t("还没有产品")}</h3>
             <p>{t("例如小程序、自媒体品牌、个人网站或线上店铺。")}</p>
             <button type="button" className="secondary-button" onClick={() => openProduct()}>
-              <Plus size={16} />
+              <Plus size={15} />
               {t("新建产品")}
             </button>
           </div>
@@ -276,7 +282,7 @@ export function ProjectPanel({
                 </button>
               </div>
             </header>
-            <div className="project-stats">
+            <div className="detail-meta-bar project-meta-bar">
               <span>
                 <small>{t("使用的凭证")}</small>
                 <strong>{selected.bindings.length}</strong>
@@ -425,37 +431,40 @@ export function ProjectPanel({
                 </div>
               </div>
               {selected.bindings.length === 0 ? (
-                <div className="section-empty-box">
-                  <GitBranch size={21} />
+                <div className="inline-empty">
+                  <GitBranch size={15} />
                   <span>{t("暂时没有关联")}</span>
                   <small>{t("打开凭证详情，在“用在哪里”中添加关联。")}</small>
                 </div>
               ) : (
-                selected.bindings.map((binding) => (
-                  <button
-                    type="button"
-                    className="dependency-card"
-                    key={binding.id}
-                    onClick={() => onOpenAsset(binding.assetId)}
-                    aria-label={t("查看凭证 {title} 详情", { title: binding.assetTitle })}
-                  >
-                    <span className="dependency-card__track" />
-                    <span className="dependency-card__dot" />
-                    <div>
-                      <strong>{binding.assetTitle}</strong>
-                      <small>
-                        {[
-                          consumerPath(projects, binding),
-                          binding.purpose,
-                          binding.configKey,
-                          formatEnvironment(binding.environment, language),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                    </div>
-                  </button>
-                ))
+                <div className="dependency-list">
+                  {selected.bindings.map((binding) => (
+                    <button
+                      type="button"
+                      className="dependency-card"
+                      key={binding.id}
+                      onClick={() => onOpenAsset(binding.assetId)}
+                      aria-label={t("查看凭证 {title} 详情", { title: binding.assetTitle })}
+                    >
+                      <span className="dependency-card__icon" aria-hidden="true">
+                        <KeyRound size={14} />
+                      </span>
+                      <div>
+                        <strong>{binding.assetTitle}</strong>
+                        <small>
+                          {[
+                            consumerPath(projects, binding),
+                            binding.purpose,
+                            binding.configKey,
+                            formatEnvironment(binding.environment, language),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               )}
             </section>
           </>

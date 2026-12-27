@@ -1,10 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   ArchiveRestore,
+  Eye,
+  EyeOff,
   Fingerprint,
   FolderOpen,
-  GitBranch,
-  HardDrive,
   KeyRound,
   LoaderCircle,
   Shield,
@@ -43,12 +43,20 @@ export function VaultGate({
   const { t } = useI18n();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const suggestedVaultPath = status.vaultPath || status.defaultVaultPath || "";
   const [vaultPath, setVaultPath] = useState(suggestedVaultPath);
   const [useRecovery, setUseRecovery] = useState(false);
   const [restoreMode, setRestoreMode] = useState(false);
   const [backupPath, setBackupPath] = useState("");
   const automaticSystemUnlockStarted = useRef(false);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (status.state === "locked" && !restoreMode) {
+      passwordInputRef.current?.focus();
+    }
+  }, [restoreMode, status.state]);
 
   useEffect(() => {
     if (suggestedVaultPath) setVaultPath(suggestedVaultPath);
@@ -125,50 +133,28 @@ export function VaultGate({
 
   return (
     <main className="gate-shell">
-      <div className="gate-shell__grain" />
-      <section className="gate-story" aria-label={t("龙盾产品介绍")}>
-        <Brand />
-        <div className="gate-story__copy">
-          <h1>
-            {t("把密码和密钥，")}
-            <br />
-            {t("安心收在一处。")}
-          </h1>
-          <p>{t("保存长期使用的凭证，也记住它们属于哪里、被哪些产品使用。")}</p>
-        </div>
-        <ul className="gate-benefits">
-          <li>
-            <HardDrive size={17} />
-            <span>
-              <strong>{t("只在本机")}</strong>
-              <small>{t("凭证和文件均加密保存")}</small>
-            </span>
-          </li>
-          <li>
-            <GitBranch size={17} />
-            <span>
-              <strong>{t("看清依赖")}</strong>
-              <small>{t("更换密钥前查看所有使用位置")}</small>
-            </span>
-          </li>
-        </ul>
-        <p className="gate-story__foot">
-          <Shield size={14} /> {t("数据只保存在本机")}
-        </p>
-      </section>
-
-      <section className="gate-panel">
-        <form className="gate-card" onSubmit={submit}>
-          <div className="gate-card__icon">
-            <Fingerprint size={24} />
+      <div className="gate-center">
+        <form
+          className={`gate-card ${initializing || restoreMode ? "gate-card--wide" : ""}`}
+          onSubmit={submit}
+        >
+          <div className="gate-card__brand">
+            <Brand />
           </div>
-          <h2>{title}</h2>
-          <p className="gate-card__intro">{intro}</p>
+          <div className="gate-card__head">
+            <h2>{title}</h2>
+            <p className="gate-card__intro">{intro}</p>
+            {status.state === "locked" && !restoreMode && status.vaultPath && (
+              <p className="gate-card__path" title={status.vaultPath}>
+                {status.vaultPath}
+              </p>
+            )}
+          </div>
 
           {(initializing || restoreMode) && (
-            <div className="field-group">
+            <div className="gate-fields">
               {restoreMode && (
-                <label>
+                <label className="field-group">
                   <span>{t("加密备份")}</span>
                   <div className="input-with-action">
                     <input
@@ -183,12 +169,12 @@ export function VaultGate({
                       onClick={chooseBackup}
                       aria-label={t("选择备份")}
                     >
-                      <ArchiveRestore size={17} />
+                      <ArchiveRestore size={16} />
                     </button>
                   </div>
                 </label>
               )}
-              <label>
+              <label className="field-group">
                 <span>{t("保存位置")}</span>
                 <div className="input-with-action">
                   <input
@@ -203,7 +189,7 @@ export function VaultGate({
                     onClick={chooseDirectory}
                     aria-label={t("选择目录")}
                   >
-                    <FolderOpen size={17} />
+                    <FolderOpen size={16} />
                   </button>
                 </div>
               </label>
@@ -212,22 +198,41 @@ export function VaultGate({
 
           <label className="field-group">
             <span>{useRecovery ? t("恢复密钥") : t("主密码")}</span>
-            <input
-              type="password"
-              name={useRecovery ? "recovery-key" : "master-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              minLength={useRecovery ? 20 : 10}
-              autoComplete={initializing ? "new-password" : "current-password"}
-              required
-            />
+            <div className="input-with-action">
+              <input
+                ref={passwordInputRef}
+                type={showPassword ? "text" : "password"}
+                name={useRecovery ? "recovery-key" : "master-password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={useRecovery ? 20 : 10}
+                autoComplete={initializing ? "new-password" : "current-password"}
+                required
+              />
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setShowPassword((current) => !current)}
+                aria-label={
+                  useRecovery
+                    ? showPassword
+                      ? t("隐藏恢复密钥")
+                      : t("显示恢复密钥")
+                    : showPassword
+                      ? t("隐藏主密码")
+                      : t("显示主密码")
+                }
+              >
+                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
           </label>
 
           {initializing && !restoreMode && (
             <label className="field-group">
               <span>{t("再次输入主密码")}</span>
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 name="master-password-confirmation"
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
@@ -263,7 +268,7 @@ export function VaultGate({
             type="submit"
             disabled={busy || (initializing && password !== confirm)}
           >
-            {busy ? <LoaderCircle className="spin" size={18} /> : <KeyRound size={18} />}
+            {busy ? <LoaderCircle className="spin" size={16} /> : <KeyRound size={16} />}
             {restoreMode ? t("验证并恢复") : initializing ? t("创建凭证库") : t("解锁凭证库")}
           </button>
 
@@ -274,7 +279,7 @@ export function VaultGate({
               onClick={() => void onSystemUnlock().catch(() => undefined)}
               disabled={busy}
             >
-              <Fingerprint size={18} /> {t("使用 Windows Hello")}
+              <Fingerprint size={16} /> {t("使用 Windows Hello")}
             </button>
           )}
 
@@ -284,12 +289,16 @@ export function VaultGate({
             onClick={() => {
               setRestoreMode((value) => !value);
               setUseRecovery(false);
+              setShowPassword(false);
             }}
           >
             {restoreMode ? t("返回解锁") : t("从加密备份恢复")}
           </button>
         </form>
-      </section>
+        <p className="gate-foot">
+          <Shield size={13} /> {t("数据只保存在本机")}
+        </p>
+      </div>
     </main>
   );
 }

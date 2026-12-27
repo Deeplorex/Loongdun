@@ -14,11 +14,10 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KIND_LABELS } from "../lib/assetTemplates";
 import { useI18n } from "../lib/i18n";
 import type { AssetKind, AssetSummary, Folder, FolderInput, Project } from "../types";
-import { Brand } from "./Brand";
 import { ProjectLogo } from "./ProjectLogo";
 
 export type NavigationTarget =
@@ -68,15 +67,17 @@ export function Sidebar({
   const [folderName, setFolderName] = useState("");
   const [folderParent, setFolderParent] = useState("");
   const [folderSaving, setFolderSaving] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (folderForm) folderInputRef.current?.focus();
+  }, [folderForm]);
   const count = (kind: AssetKind) =>
     assets.filter((asset) => asset.kind === kind && !asset.deletedAt).length;
   const isAssets = active.view === "assets";
 
   return (
     <aside className="sidebar">
-      <div className="sidebar__head">
-        <Brand compact />
-      </div>
       <nav className="sidebar__nav" aria-label={t("主导航")}>
         <div className="nav-section">
           <p className="nav-section__label">{t("凭证库")}</p>
@@ -112,9 +113,9 @@ export function Sidebar({
             onClick={() => onNavigate({ view: "assets", expiring: true })}
             title={t("到期提醒")}
           >
-            <AlarmClock size={17} />
+            <AlarmClock size={16} />
             <span>{t("即将过期")}</span>
-            <em>{expiringCount || ""}</em>
+            <em className={expiringCount > 0 ? "has-alert" : ""}>{expiringCount || ""}</em>
           </button>
           <button
             type="button"
@@ -141,12 +142,20 @@ export function Sidebar({
           {folderForm && (
             <form
               className="folder-form"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setFolderForm(false);
+                  setFolderName("");
+                  setFolderParent("");
+                }
+              }}
               onSubmit={async (event) => {
                 event.preventDefault();
                 setFolderSaving(true);
                 try {
                   await onSaveFolder({ name: folderName, parentId: folderParent || null });
                   setFolderName("");
+                  setFolderParent("");
                   setFolderForm(false);
                 } catch {
                   // The application-level error remains visible while the form stays open.
@@ -156,6 +165,7 @@ export function Sidebar({
               }}
             >
               <input
+                ref={folderInputRef}
                 aria-label={t("文件夹名称")}
                 value={folderName}
                 onChange={(event) => setFolderName(event.target.value)}
@@ -179,9 +189,27 @@ export function Sidebar({
                   </option>
                 ))}
               </select>
-              <button type="submit" disabled={folderSaving || !folderName.trim()}>
-                {folderSaving ? t("保存中…") : t("保存")}
-              </button>
+              <div className="folder-form__actions">
+                <button
+                  type="button"
+                  className="folder-form__cancel"
+                  disabled={folderSaving}
+                  onClick={() => {
+                    setFolderForm(false);
+                    setFolderName("");
+                    setFolderParent("");
+                  }}
+                >
+                  {t("取消")}
+                </button>
+                <button
+                  type="submit"
+                  className="folder-form__submit"
+                  disabled={folderSaving || !folderName.trim()}
+                >
+                  {folderSaving ? t("保存中…") : t("保存")}
+                </button>
+              </div>
             </form>
           )}
           {folders.map((folder) => (

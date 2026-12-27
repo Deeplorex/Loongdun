@@ -432,9 +432,12 @@ function KnowledgeLinkEdge({
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const distance = Math.hypot(dx, dy) || 1;
-  // 从圆心连线，再按两端半径裁掉被圆盘盖住的部分，让箭头落在目标圆边缘。
-  const startTrim = Math.min((data?.sourceRadius || 20) + 3, distance / 2);
-  const endTrim = Math.min((data?.targetRadius || 20) + 6, distance / 2);
+  // 从圆心连线，再按两端半径裁掉被圆盘（及正下方胶囊标签）盖住的部分，让箭头落在可见边缘。
+  const uy = dy / distance;
+  const sourceLabelClearance = uy > 0.6 ? Math.min(22, Math.max(0, (uy - 0.6) * 55)) : 0;
+  const targetLabelClearance = uy < -0.6 ? Math.min(24, Math.max(0, (-uy - 0.6) * 60)) : 0;
+  const startTrim = Math.min((data?.sourceRadius || 20) + 3 + sourceLabelClearance, distance / 2);
+  const endTrim = Math.min((data?.targetRadius || 20) + 6 + targetLabelClearance, distance / 2);
   const x1 = sourceX + (dx / distance) * startTrim;
   const y1 = sourceY + (dy / distance) * startTrim;
   const x2 = targetX - (dx / distance) * endTrim;
@@ -597,14 +600,14 @@ export function GraphView({ data, focusId, onFocus, onOpenNode }: GraphViewProps
 
   return (
     <section className="graph-view">
-      <header className="graph-head">
-        <div>
+      <header className="view-toolbar">
+        <div className="view-toolbar__title">
           <h1>{t("关系图谱")}</h1>
-          <p>{t("查看凭证之间的关联，以及产品、产品组成和环境如何使用它们。")}</p>
+          <span className="view-toolbar__count">{t("{count} 项", { count: nodes.length })}</span>
         </div>
-        <div className="graph-head__actions">
+        <div className="view-toolbar__actions">
           <div className="graph-search">
-            <Search size={16} aria-hidden="true" />
+            <Search size={14} aria-hidden="true" />
             <label className="sr-only" htmlFor={searchId}>
               {t("搜索节点")}
             </label>
@@ -626,7 +629,7 @@ export function GraphView({ data, focusId, onFocus, onOpenNode }: GraphViewProps
             />
             {query && (
               <button type="button" onClick={() => setQuery("")} aria-label={t("清除节点搜索")}>
-                <X size={15} />
+                <X size={13} />
               </button>
             )}
             {query.trim() && (
@@ -654,8 +657,8 @@ export function GraphView({ data, focusId, onFocus, onOpenNode }: GraphViewProps
               </div>
             )}
           </div>
-          <button type="button" className="secondary-button" onClick={showGlobal}>
-            <Focus size={16} />
+          <button type="button" className="secondary-button toolbar-btn" onClick={showGlobal}>
+            <Focus size={14} />
             {t("显示全局")}
           </button>
         </div>

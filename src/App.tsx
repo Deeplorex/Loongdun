@@ -1,4 +1,3 @@
-import { LockKeyhole, Settings, SunMoon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AssetEditor } from "./components/AssetEditor";
 import { AssetList } from "./components/AssetList";
@@ -9,6 +8,7 @@ import { ProjectPanel } from "./components/ProjectPanel";
 import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { type NavigationTarget, Sidebar } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
 import { VaultGate } from "./components/VaultGate";
 import { useAutoBackup } from "./hooks/useAutoBackup";
 import { useAutoLock } from "./hooks/useAutoLock";
@@ -86,6 +86,7 @@ export default function App() {
   const [today, setToday] = useState(() => todayIso());
   const [indexLoaded, setIndexLoaded] = useState(false);
   const [graphFocus, setGraphFocus] = useState<string>();
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const visibleRequest = useRef(0);
   const busyOperations = useRef(0);
   const mainContentId = useId();
@@ -99,7 +100,18 @@ export default function App() {
   );
 
   const applyTheme = useCallback((theme: ThemePreference) => {
-    document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    if (root.dataset.theme && root.dataset.theme !== theme) {
+      root.dataset.themeSwitching = "true";
+      root.dataset.theme = theme;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          delete root.dataset.themeSwitching;
+        });
+      });
+      return;
+    }
+    root.dataset.theme = theme;
   }, []);
 
   useEffect(() => {
@@ -194,18 +206,45 @@ export default function App() {
     };
   }, [selectedId, status?.state, t]);
 
+  const activeKind = navigation.view === "assets" ? navigation.kind : undefined;
   useEffect(() => {
-    const focusSearch = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    const handleShortcuts = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "k") {
         event.preventDefault();
         if (navigation.view === "assets") {
           document.getElementById(assetSearchId)?.focus();
         }
+        return;
+      }
+      if (
+        key === "n" &&
+        status?.state === "unlocked" &&
+        navigation.view === "assets" &&
+        editor === false &&
+        !settingsOpen &&
+        !recoveryKey &&
+        !selectedId
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+        event.preventDefault();
+        setEditor(activeKind ? emptyAsset(activeKind) : null);
       }
     };
-    window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
-  }, [assetSearchId, navigation.view]);
+    window.addEventListener("keydown", handleShortcuts);
+    return () => window.removeEventListener("keydown", handleShortcuts);
+  }, [
+    activeKind,
+    assetSearchId,
+    editor,
+    navigation.view,
+    recoveryKey,
+    selectedId,
+    settingsOpen,
+    status?.state,
+  ]);
 
   useEffect(() => {
     if (!toast) return;
@@ -479,130 +518,115 @@ export default function App() {
 
   if (!status) {
     return (
-      <div className="app-loading">
-        <span className="brand-loader" />
-        <p>{t("正在打开凭证库…")}</p>
+      <div className="app-frame" data-maximized={windowMaximized ? "true" : "false"}>
+        <TitleBar variant="gate" onMaximizedChange={setWindowMaximized} />
+        <div className="app-loading">
+          <span className="brand-loader" />
+          <p>{t("正在打开凭证库…")}</p>
+        </div>
       </div>
     );
   }
 
   if (status.state !== "unlocked") {
     return (
-      <VaultGate
-        status={status}
-        automaticSystemUnlock={automaticSystemUnlock}
-        busy={busy}
-        error={error}
-        onInitialize={initialize}
-        onUnlock={unlock}
-        onSystemUnlock={unlockSystem}
-        onRestore={restoreBackup}
-      />
+      <div className="app-frame" data-maximized={windowMaximized ? "true" : "false"}>
+        <TitleBar variant="gate" busy={busy} onMaximizedChange={setWindowMaximized} />
+        <VaultGate
+          status={status}
+          automaticSystemUnlock={automaticSystemUnlock}
+          busy={busy}
+          error={error}
+          onInitialize={initialize}
+          onUnlock={unlock}
+          onSystemUnlock={unlockSystem}
+          onRestore={restoreBackup}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="app-shell" aria-busy={busy}>
+    <div className="app-frame" data-maximized={windowMaximized ? "true" : "false"} aria-busy={busy}>
       <a className="skip-link" href={`#${mainContentId}`}>
         {t("跳到主要内容")}
       </a>
-      <Sidebar
-        assets={assetsIndex}
-        projects={projects}
-        folders={folders}
-        active={navigation}
-        expiringCount={expiringAssets.length}
-        onSaveFolder={saveFolder}
-        onDeleteFolder={deleteFolder}
-        onNavigate={(target) => {
-          setNavigation(target);
-          setQuery("");
-          setSelectedId(undefined);
-        }}
+      <TitleBar
+        variant="shell"
+        title={workspaceTitle}
+        busy={busy}
+        theme={settings.theme}
+        onCycleTheme={() => void cycleTheme()}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLock={lock}
+        onMaximizedChange={setWindowMaximized}
       />
-      <main className="workspace" id={mainContentId}>
-        {busy && <span className="busy-bar" aria-hidden="true" />}
-        <header className="topbar">
-          <div className="workspace-context">
-            <span>{t("凭证库")}</span>
-            <strong>{workspaceTitle}</strong>
-          </div>
-          <div className="topbar__status">
-            <span className="offline-pill">
-              <i />
-              {t("仅本地")}
-            </span>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => void cycleTheme()}
-              aria-label={t("切换主题")}
-            >
-              <SunMoon size={17} />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label={t("设置")}
-            >
-              <Settings size={17} />
-            </button>
-            <button type="button" className="lock-button" onClick={lock}>
-              <LockKeyhole size={15} />
-              {t("锁定")}
-            </button>
-          </div>
-        </header>
-        {navigation.view === "assets" && (
-          <div className="asset-workspace">
-            <AssetList
-              title={title}
-              assets={visibleAssets}
-              selectedId={selectedId}
-              query={query}
-              searchInputId={assetSearchId}
-              expiryReminderDays={settings.expiryReminderDays}
-              emptyTitle={navigation.expiring ? t("没有已过期或即将到期的凭证") : undefined}
-              onQueryChange={setQuery}
-              onSelect={setSelectedId}
-              onCreate={() => setEditor(navigation.kind ? emptyAsset(navigation.kind) : null)}
-              onCopy={(assetId, fieldKey) =>
-                run(async () => {
-                  await api.copySecret(assetId, fieldKey);
-                  setToast(
-                    t("已复制，{seconds} 秒后自动清除", {
-                      seconds: settings.clipboardSeconds,
-                    }),
-                  );
-                })
-              }
+      <div className="app-shell">
+        <Sidebar
+          assets={assetsIndex}
+          projects={projects}
+          folders={folders}
+          active={navigation}
+          expiringCount={expiringAssets.length}
+          onSaveFolder={saveFolder}
+          onDeleteFolder={deleteFolder}
+          onNavigate={(target) => {
+            setNavigation(target);
+            setQuery("");
+            setSelectedId(undefined);
+          }}
+        />
+        <main className="workspace" id={mainContentId}>
+          {navigation.view === "assets" && (
+            <div className="asset-workspace">
+              <AssetList
+                title={title}
+                assets={visibleAssets}
+                selectedId={selectedId}
+                query={query}
+                searchInputId={assetSearchId}
+                expiryReminderDays={settings.expiryReminderDays}
+                emptyTitle={navigation.expiring ? t("没有已过期或即将到期的凭证") : undefined}
+                onQueryChange={setQuery}
+                onSelect={setSelectedId}
+                onCreate={() => setEditor(navigation.kind ? emptyAsset(navigation.kind) : null)}
+                onCopy={(assetId, fieldKey) =>
+                  run(async () => {
+                    await api.copySecret(assetId, fieldKey);
+                    setToast(
+                      t("已复制，{seconds} 秒后自动清除", {
+                        seconds: settings.clipboardSeconds,
+                      }),
+                    );
+                  })
+                }
+              />
+            </div>
+          )}
+          {navigation.view === "projects" && (
+            <ProjectPanel
+              projects={projects}
+              selectedId={navigation.projectId}
+              onSelect={(id) => setNavigation({ view: "projects", projectId: id })}
+              onOpenAsset={setSelectedId}
+              onSave={saveProject}
+              onDelete={deleteProject}
+              onSaveService={saveService}
+              onDeleteService={deleteService}
+              onSaveEnvironment={saveEnvironment}
+              onDeleteEnvironment={deleteEnvironment}
             />
-          </div>
-        )}
-        {navigation.view === "projects" && (
-          <ProjectPanel
-            projects={projects}
-            selectedId={navigation.projectId}
-            onSelect={(id) => setNavigation({ view: "projects", projectId: id })}
-            onOpenAsset={setSelectedId}
-            onSave={saveProject}
-            onDelete={deleteProject}
-            onSaveService={saveService}
-            onDeleteService={deleteService}
-            onSaveEnvironment={saveEnvironment}
-            onDeleteEnvironment={deleteEnvironment}
-          />
-        )}
-        {navigation.view === "graph" && (
-          <GraphView
-            data={graph}
-            focusId={graphFocus}
-            onFocus={setGraphFocus}
-            onOpenNode={openGraphNode}
-          />
-        )}
-      </main>
+          )}
+          {navigation.view === "graph" && (
+            <GraphView
+              data={graph}
+              focusId={graphFocus}
+              onFocus={setGraphFocus}
+              onOpenNode={openGraphNode}
+            />
+          )}
+        </main>
+      </div>
       {selectedId && (
         <DetailPanel
           key={selectedId}

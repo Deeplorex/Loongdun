@@ -6,7 +6,7 @@
     "src-tauri/Cargo.lock": "cd7a09dbd2a628b49dad24d772566bd11ce4303ef537cb1af411224adc30e667",
     "src-tauri/Cargo.toml": "2af53919e8c8bf5c5c13f22b83cd44cde4bc31d108f19f0a0849b8b3bf076eb1",
     "package.json": "19b1303a42d82d0a071d717bbe659960170289a8abfd8d6996137e73cef98985",
-    "src-tauri/tauri.conf.json": "ebc75404e446083464faecfc515ed58452af9a9e6bb0a52ec00c7162451a4695"
+    "src-tauri/tauri.conf.json": "ba687ce3b9e1864d9423097c989814095fe457e5558e86de250398c5a42afd5f"
   },
   "gaps": [],
   "releaseBlockers": [

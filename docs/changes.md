@@ -1,5 +1,21 @@
 # Product changes
 
+## 2026-12-27 — 沉浸式无边框标题栏与全界面视觉体验重构
+
+- Type: `optimization`
+- 背景：原桌面窗口使用系统原生 Windows 标题栏，顶部层级冗余、视觉与暗色主题割裂；界面存在三层叠加冲突的 4900 行 CSS、暗色偏浑浊墨绿、3px 彩色左边框、营销式双栏锁定页、240px 多层堆叠列表头、重复字段列、大字号衬线统计条、嵌套卡片与虚线空态框等问题。
+- 沉浸式标题栏：`src-tauri/tauri.conf.json` 关闭原生装饰（`decorations: false`），`src-tauri/capabilities/default.json` 增加最小化/最大化切换/关闭/拖拽权限（同步更新 `src/legal/third-party-components.json` 中 `tauri.conf.json` 的证据摘要，无新增依赖）。新增 `src/lib/windowControls.ts`（统一经 `isTauri()` 保护，关闭仍调用 `window.close()` 以保留托盘退出策略）与 `src/components/TitleBar.tsx`（38px 沉浸式标题栏，含拖拽与双击最大化/还原、左侧品牌与侧栏对齐、中间上下文标题、右侧主题/设置/锁定与 Windows 11 规格的 46×38px 最小化/最大化/关闭按钮，并在加载态、锁定页、主工作区全状态统一覆盖；非最大化保留 1px 窗口外框，最大化自动去掉）。
+- 视觉与设计系统：完整重写 `src/styles.css` 为单一无冲突设计系统（约 1200 行），采用中性石墨深色（`#141416`/`#19191c`）与利落浅色（`#f3f4f6`/`#ffffff`）层次、克制的龙盾青绿强调色、统一 6/8/10px 圆角、`tabular-nums` 等宽数字、细滚动条与克制的 `ease-out` 动效，去除 3px 左色条、卡片套卡片、营销感排版与列表逐行延迟入场。
+- 体验简化与修复：
+  - `VaultGate` 改为居中单栏冷静认证卡片，主密码与恢复密钥输入框增加显隐切换，锁定态默认聚焦主密码并展示库路径。
+  - `Sidebar` 去除重复品牌区（上移至标题栏），`即将过期` 计数在大于 0 时显示琥珀色提醒徽章，新建文件夹内联表单支持取消按钮与 `Escape` 关闭。
+  - `AssetList` 将三层表头合并为单行 52px 工具栏（标题+数量、搜索框含清除按钮、筛选排序弹层、新建凭证主按钮，并支持 `Ctrl+N` 新建），精简为 5 列（最小宽度 720px，900px 窗口无强制横向滚动），复制按钮点击后短暂显示绿色对勾反馈，筛选条件生效时显示可关闭标签条。
+  - `DetailPanel` 改为贴合标题栏下方的右侧抽屉，修复敏感字段展开时仍显示闭眼图标的问题，使用紧凑元信息栏替代厚重事实条，自动折叠未填写字段（保留有值字段与文件关联字段），并用轻盈行内空态替代虚线大框。
+  - `ProjectPanel` 与 `GraphView` 统一紧凑单行工具栏，产品页去除大字号衬线统计条与嵌套卡片，改用细分割线行与清晰的可点击凭证列表。
+  - `SettingsDialog` 升级为双栏布局（左侧分类锚点导航 + 右侧可滚动设置区，全部区块保持挂载），将「关闭窗口时」归入「常规」。
+  - `src/lib/i18n.tsx` 补齐全部新增中英词条。
+- Tests: 新增 `src/components/TitleBar.test.tsx`（覆盖窗口控制按钮、最大化/还原状态同步、拖拽与双击判定、shell 模式工具栏回调）；回归通过 `src/App.test.tsx`、`src/components/VaultGate.test.tsx`、`src/components/DetailPanel.test.tsx`、`src/components/ProjectPanel.test.tsx`、`src/components/SettingsDialog.test.tsx`、`src/components/Sidebar.test.tsx`、`src/components/Brand.test.tsx`、`src/lib/i18n.test.tsx`。
+
 ## 2026-11-29 — 密钥 / 证书按类型建模，私钥与公钥支持值或文件
 
 - Type: `requirement`
